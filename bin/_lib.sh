@@ -1,5 +1,6 @@
 # bin/_lib.sh — 所有腳本共用。由各腳本 source，不直接執行。
 # 相容 macOS 內建 bash 3.2：不用關聯陣列、mapfile、${var,,}。
+# 變數後面緊接非 ASCII 字元（全形標點、中文）時一律寫成 ${var}：bash 3.2 在 UTF-8 環境會把那個字元當成變數名稱的一部分。改完跑 bin/lint。
 
 set -euo pipefail
 

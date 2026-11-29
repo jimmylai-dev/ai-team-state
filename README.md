@@ -67,7 +67,8 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 
 | 腳本 | 用途 |
 |------|------|
-| `bin/init-state` | 建立／檢查 TEAM_STATE（在 git repo 內且未被忽略會報錯） |
+| `bin/init-state` | 建立／檢查 TEAM_STATE（在 git repo 內且未被忽略會報錯；路徑經過 symlink 會警告，`bin/spawn-agent` 也會） |
+| `bin/lint` | 檢查 `bin/` 腳本的語法，以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」（要寫成 `${var}`）；改過 `bin/` 後跑一次 |
 | `bin/new-role <proj> <dir>` | 從範本建立專案 role 與驗證腳本範本 |
 | `bin/new-task <proj> <dir> <slug>` | 建立任務書並記錄派工基準（分支、base commit、既有改動）；設 `TEAM_WS` 時自動填入 `<proj>-rd@<ws>` |
 | `bin/spawn-agent <proj> <dir> <engine> <model> <effort> <slug>` | 在 `agents` window（一角色一 pane，支援 `codex`／`claude`／`agy`）開／重開開發 agent，帶入 `_rd-common.md`、專案 role 與任務書，含專案鎖（最多等 90 秒並以結束碼 0/3/4/5/6 回報狀態） |

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# bin/lint — 檢查 bin/ 的 bash 腳本：語法（bash -n），以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」
+#
+#   bin/lint
+#
+# 有問題就列出 檔案:行號 並 exit 1。改過 bin/ 底下的腳本後跑一次。
+
+set -uo pipefail
+dir="$(cd "$(dirname "$0")" && pwd)"
+rc=0
+
+for f in "$dir"/*; do
+  [ -f "$f" ] || continue
+  case "$f" in *.py) continue ;; esac
+  head -n 1 "$f" | grep -q 'bash' || case "$f" in *.sh) ;; *) continue ;; esac
+  bash -n "$f" || rc=1
+  # 例："$a（" 要寫成 "${a}（"；跳過 \$ 跳脫與註解行
+  if perl -Mutf8 -CSD -ne 'next if /^\s*#/; if (/(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/) { print "$ARGV:$.: $_"; $bad = 1 } END { exit($bad ? 1 : 0) }' "$f"; then :; else
+    rc=1
+  fi
+done
+
+if [ "$rc" -ne 0 ]; then
+  echo "bin/lint：有問題。變數後緊接非 ASCII 字元時改寫成 \${var}。" >&2
+else
+  echo "bin/lint：OK"
+fi
+exit "$rc"
