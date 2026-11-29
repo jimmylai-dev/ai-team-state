@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# .githooks/pre-push — 防外洩檢查：push 前掃描這次要送出的 commit，找到 .local/leak-patterns 裡的字就擋下
+#
+# 啟用（每台要 push 的電腦各做一次）：
+#   git config core.hooksPath .githooks
+#   cp bootstrap/leak-patterns.example .local/leak-patterns   # 再填入公司名、內部網域、專案代號、本機路徑、私人 email
+#
+# - 掃描範圍：新增的行（diff 的 + 行）、commit 訊息、作者與 committer。刪除的行不掃，移除外洩內容的 commit 不會被擋。
+# - .local/leak-patterns：一行一個 grep -E 規則，# 開頭是註解；大小寫不分。這個檔不進版控。
+# - 找不到 .local/leak-patterns 時一律擋下（寧可擋錯，不可漏放）。
+# - 確定要略過（例如規則誤判）：LEAK_CHECK_SKIP=1 git push。
+
+set -uo pipefail
+root="$(git rev-parse --show-toplevel)"
+patterns="$root/.local/leak-patterns"
+zero="0000000000000000000000000000000000000000"
+
+if [ "${LEAK_CHECK_SKIP:-}" = 1 ]; then
+  echo "pre-push：LEAK_CHECK_SKIP=1，略過防外洩檢查" >&2
+  exit 0
+fi
+
+rules="$(grep -v -E '^[[:space:]]*(#|$)' "$patterns" 2>/dev/null || true)"
+if [ -z "$rules" ]; then
+  echo "pre-push：找不到 $patterns 或裡面沒有規則，擋下 push。" >&2
+  echo "  cp bootstrap/leak-patterns.example .local/leak-patterns 並填入要擋的字" >&2
+  exit 1
+fi
+
+found=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue          # 刪除遠端分支：沒有新內容
+  if [ "$remote_sha" = "$zero" ]; then
+    range="$local_sha --not --remotes"            # 新分支：只看遠端還沒有的 commit
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  # shellcheck disable=SC2086
+  commits="$(git rev-list $range)"
+  for c in $commits; do
+    text="$(
+      git log -1 --format='author: %an <%ae>%ncommitter: %cn <%ce>%n%B' "$c"
+      git show --format= --no-color --unified=0 "$c" | grep -E '^\+' | grep -v -E '^\+\+\+ '
+      git show --format= --no-color --name-only "$c"
+    )"
+    hits="$(printf '%s\n' "$text" | grep -n -i -E -f <(printf '%s\n' "$rules") || true)"
+    if [ -n "$hits" ]; then
+      found=1
+      echo "pre-push：commit $(git log -1 --format='%h %s' "$c") 含有 .local/leak-patterns 的字：" >&2
+      printf '%s\n' "$hits" | head -20 | sed 's/^/    /' >&2
+    fi
+  done
+done
+
+if [ "$found" -ne 0 ]; then
+  echo "pre-push：已擋下。改掉這些內容（必要時改寫 commit），或確認誤判後用 LEAK_CHECK_SKIP=1 git push。" >&2
+  exit 1
+fi
+exit 0

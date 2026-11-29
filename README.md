@@ -69,6 +69,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 |------|------|
 | `bin/init-state` | 建立／檢查 TEAM_STATE（在 git repo 內且未被忽略會報錯；路徑經過 symlink 會警告，`bin/spawn-agent` 也會） |
 | `TEAM_WS=<ws> bin/spawn-lead <claude\|codex\|agy> <issue>` | 在使用者自己的 tmux（目前 lead 所在的 session，或 `LEAD_SESSION`）開 window `lead-<ws>`，啟動新 lead 接手這條工作線（AGENT.md §0「開新 lead window」） |
+| `.githooks/pre-push` | 防外洩：push 前掃新增內容、commit 訊息與作者，含 `.local/leak-patterns` 的字就擋下；啟用見下方「公開 repo 的防外洩檢查」 |
 | `bin/lint` | 檢查 `bin/` 腳本的語法，以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」（要寫成 `${var}`）；改過 `bin/` 後跑一次 |
 | `bin/new-role <proj> <dir>` | 從範本建立專案 role 與驗證腳本範本 |
 | `bin/new-task <proj> <dir> <slug>` | 建立任務書並記錄派工基準（分支、base commit、既有改動）；設 `TEAM_WS` 時自動填入 `<proj>-rd@<ws>` |
@@ -84,6 +85,20 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋（依 `TEAM_WS` 分線）；結案前必跑 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bootstrap/install-agy-hook.sh` | 冪等註冊 `bootstrap/agy-gate.py` 為全域 agy PreToolUse hook（key `"ai-team-state-gate"`，只在 `TEAM_AGY_POLICY=rd` 時介入） |
+
+## 公開 repo 的防外洩檢查
+
+本 repo 是公開的，不能出現公司名稱、內部系統、專案代號、本機路徑或私人 email。每台要 push 的電腦都要啟用一次：
+
+```bash
+git config core.hooksPath .githooks
+cp bootstrap/leak-patterns.example .local/leak-patterns   # 一行一個 grep -E 規則，大小寫不分
+```
+
+- `.local/leak-patterns` 不進版控。沒有這個檔或裡面沒有規則時，所有 push 都會被擋下。
+- 只掃新增的行、commit 訊息與作者，刪除外洩內容的 commit 不會被擋。
+- 確認是誤判才用 `LEAK_CHECK_SKIP=1 git push` 略過。
+- 從其他框架副本搬改進進來時，重新寫過再 commit，不要直接複製貼上。
 
 ## 檔案流向（都在 `$TEAM_STATE`）
 

@@ -1,0 +1,15 @@
+# .local/leak-patterns — 防外洩規則（複製到 .local/leak-patterns 後填寫；.local/ 不進版控）
+#
+# 一行一個 grep -E 規則，大小寫不分；# 開頭是註解。push 時 .githooks/pre-push 會掃新增的內容、commit 訊息與作者。
+# 至少放一條規則，空檔案會擋下所有 push。
+
+# 公司與內部系統
+# 公司名稱
+# 內部網域，例如 \.corp\.example\.com
+# 內部專案代號
+
+# 內部知識庫的路徑或網址
+
+# 本機路徑與私人資訊
+# /Users/<你的帳號>
+# 私人 email
