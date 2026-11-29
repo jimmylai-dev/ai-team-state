@@ -32,7 +32,7 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 3. 確認 `tmux -V`（需 3.2 以上）以及本次會用到的引擎 CLI 在 PATH（`codex --version`、`claude --version`、`agy --version`；`bin/review` 與 `bin/logic` 固定用 `codex`）。若會派 `agy` 開發 agent，首次使用須先跑 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 註冊全域安全 hook。不在 PATH 就先解決環境，不要硬跑。
 4. 讀 `$TEAM_STATE/PROJECTS.md`。還有 `<...>` 未填就問使用者。`ls $PROJ_ROOT` 確認列的專案目錄都在；不在就問，**不要自己猜或自己 clone**。
 5. `tmux ls` 看現有工作線 session（有 `TMUX_SOCKET` 需加 `-L`），並用 `tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine} #{pane_current_command}'` 看本 session 現有 agent（有工作線時 session 為 `${TMUX_SESSION}-<ws>`）；`tail -30 $TEAM_STATE/EVENTS.log` 與 `tasks/` 下各任務書的「狀態」看上次進度。
-6. **向使用者確認本次 issue／工作線名稱（若開工作線）／涉及專案**。**分支由 lead 或使用者在派工前切好**（agent 不准 checkout）；要 lead 切分支屬 git 操作，先問。
+6. **向使用者確認本次 issue／工作線名稱（若開工作線）／涉及專案**。定好工作線、派工之前，依下方「開新 lead window」先問要不要另開一個 lead。**分支由 lead 或使用者在派工前切好**（agent 不准 checkout）；要 lead 切分支屬 git 操作，先問。
 
 ### 工作線（同時跑多個任務）
 
@@ -44,6 +44,27 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 - **事件分線靠 `<agent>` 欄**：有工作線時，`bin/spawn-agent` 會在初始 prompt 指示 agent 寫 `EVENTS.log` 時填 `<proj>-rd@<ws>`，`bin/new-task` 若帶 `TEAM_WS` 也會自動寫入任務書；`bin/verify`、`bin/review`、`bin/logic` 自動代寫 `verify@<ws>`、`review-rd@<ws>`、`logic-rd@<ws>`；`bin/event` 仍會為 `<proj>-rd@<ws>` 計算工作區指紋 `fp=`。`bin/watch` 只收 `@<ws>` 的事件，以及不含 `@` 但該角色在本 session 有 pane 的事件（agent 忘了加 `@ws` 的退路）；`bin/verify`、`bin/review`、`bin/fingerprint` 查歷史事件也採相同規則，不會被其他工作線的 `@other` 干擾。
 - **專案鎖**：`<proj>-rd` 若正在同一 `TMUX_SESSION` 基底的其他工作線執行（非 shell），`bin/spawn-agent` 會拒絕（同一個專案工作區不能兩條工作線同時改）。`review-rd` 與 `logic-rd` 是唯讀執行，可各線獨立跑。
 - **向下相容**：不設 `TEAM_WS` 時行為與舊版相同（session `${TMUX_SESSION}`、log 放 `$TEAM_STATE/.logs/`、只收不含 `@` 的事件）；升級前以角色命名的舊式 window 仍可直接 `peek`／`send`／`wait-pane`／`watch`。`TMUX_SOCKET` 照常生效，看某條線畫面：`tmux -L <TMUX_SOCKET> attach -t <TMUX_SESSION>-<ws>`（未設 `TMUX_SOCKET` 則省去 `-L`）。
+
+### 開新 lead window（派工前先問）
+
+定好工作線 `<ws>`、派工之前，先問使用者：「要不要在你的 tmux session 開一個新 window `lead-<ws>` 當這條線的 lead？」（使用者 2026-11-29 要求，與 `/team` 的做法一致）。以下情況不用問：
+
+- 目前所在的 tmux window 名稱是 `lead-*`；
+- 環境變數 `AI_TEAM_SPAWNED_LEAD=1`（你就是 `bin/spawn-lead` 開出來的 lead）。
+
+lead 不在 tmux 裡也要問，開的時候用 `LEAD_SESSION=<session>` 指定開在使用者哪個 session（問使用者）。
+
+使用者要開的話，再問新 lead 的引擎（`claude`／`codex`／`agy`），然後：
+
+```bash
+TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字>
+# lead 不在 tmux 裡：TEAM_WS=<ws> LEAD_SESSION=<session> bin/spawn-lead …
+```
+
+- 開在使用者自己的 tmux（預設 server，不是 `TMUX_SOCKET`），預設是目前 lead 所在的 session，window 以背景方式開，不會切走使用者的畫面。
+- issue 與工作線寫進 `$LOGS/lead.prompt`，新 lead 啟動時帶 `TEAM_WS=<ws>` 與 `AI_TEAM_SPAWNED_LEAD=1`。`claude` 由 `/ai-team` skill 進入流程；`codex`／`agy` 由初始 prompt 指示讀框架文件，並沿用使用者自己的預設模型與權限設定。
+- 同一個 session 已有 `lead-<ws>` window 時腳本會拒絕：代表已有 lead 在跑這條線，先問使用者。
+- 印出 `LEAD_STARTED <session>:lead-<ws>` 後，把 window 名稱告訴使用者，**你就停手**：不再派工、不開 `bin/watch`、不再操作這條工作線。同一條工作線同時只能有一個 lead。
 
 ### 專案與 agent 對照
 

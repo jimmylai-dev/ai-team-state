@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# bin/spawn-lead — 在使用者自己的 tmux（預設 server，不是 TMUX_SOCKET）開一個 window lead-<ws>，啟動一個新的 lead 接手這條工作線
+#
+#   TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字…>
+#   TEAM_WS=<ws> LEAD_SESSION=<session> bin/spawn-lead …     # 目前 lead 不在 tmux 裡時，指定要開在哪個 session
+#
+# - 開在目前 lead 所在的 tmux session（從 $TMUX 判斷）；不在 tmux 裡就必須給 LEAD_SESSION。
+# - 同一個 session 已有 lead-<ws> window 就拒絕（代表已有 lead 在跑這條線）。
+# - issue 與工作線寫進 $LOGS/lead.prompt；新 lead 啟動時帶 TEAM_WS=<ws> 與 AI_TEAM_SPAWNED_LEAD=1，不會再問要不要開新 window。
+# - claude 用 /ai-team skill 進入流程；codex／agy 沒有 skill，改在初始 prompt 指示讀框架文件。引擎用使用者自己的預設設定與模型。
+# - window 以 -d 開在背景，不會切走使用者目前的畫面；引擎結束後 window 留在 shell。
+# - 成功時 stdout 第一行印 LEAD_STARTED <session>:lead-<ws>。
+
+. "$(dirname "$0")/_lib.sh"
+need_state
+
+[ -n "$TEAM_WS" ] || die "必須帶 TEAM_WS=<ws>（新 lead 負責的工作線）"
+[ $# -ge 2 ] || die "用法：TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字…>"
+engine="$1"; shift
+issue="$*"
+case "$engine" in
+  codex)  engine_bin="$CODEX_BIN" ;;
+  claude) engine_bin="$CLAUDE_BIN" ;;
+  agy)    engine_bin="$AGY_BIN" ;;
+  *) die "引擎只能是 claude、codex 或 agy：$engine" ;;
+esac
+command -v "$engine_bin" >/dev/null || die "找不到 ${engine} 執行檔：$engine_bin"
+
+# 使用者自己的 tmux：刻意繞過 _lib.sh 的 tmux()（它會加 -L TMUX_SOCKET）
+utmux() { command tmux "$@"; }
+
+session="${LEAD_SESSION:-}"
+if [ -z "$session" ]; then
+  [ -n "${TMUX:-}" ] || die "目前不在 tmux 裡：請用 LEAD_SESSION=<session> 指定要開在哪個 session（問使用者）"
+  session="$(utmux display-message -p '#{session_name}')" || die "讀不到目前的 tmux session"
+fi
+utmux has-session -t "=$session" 2>/dev/null || die "找不到 tmux session：$session"
+
+win="lead-$TEAM_WS"
+if utmux list-windows -t "=$session" -F '#{window_name}' | grep -qxF -- "$win"; then
+  die "session $session 已有 window ${win}：可能已有 lead 在跑這條工作線，請先問使用者"
+fi
+
+mkdir -p "$LOGS"
+prompt_file="$LOGS/lead.prompt"
+cat > "$prompt_file" <<EOF
+你是工作線 $TEAM_WS 的 team lead，由 bin/spawn-lead 開在 tmux window ${session}:${win}（環境變數 AI_TEAM_SPAWNED_LEAD=1）。
+工作線已經定好，不要再問要不要開新的 lead window，也不要換工作線名稱。之後每次呼叫 $TEAM_ROOT/bin/... 都要帶 TEAM_WS=${TEAM_WS}。
+這條工作線可能已有 agent 在跑：先照 AGENT.md §0 開工順序 1～5 看現況（bin/peek、EVENTS.log、tasks/ 的任務書），再決定下一步。
+
+issue：
+$issue
+EOF
+
+case "$engine" in
+  claude)
+    first="/ai-team 請讀 $prompt_file 並依其中的工作線與 issue 進行"
+    ;;
+  codex|agy)
+    first="你是 team lead。先完整讀 $TEAM_ROOT/CLAUDE.md、AGENT.md、GLOSSARY.md、README.md、roles/_rd-common.md、roles/review-rd.md、roles/logic-rd.md，全程依 AGENT.md 行事；再讀 ${prompt_file}，從 AGENT.md §0 開工順序開始。"
+    ;;
+esac
+
+launcher="$LOGS/lead-launch.sh"
+{
+  echo '#!/usr/bin/env bash'
+  printf 'cd %q\n' "$TEAM_ROOT"
+  printf 'export TEAM_WS=%q TEAM_ENV=%q AI_TEAM_SPAWNED_LEAD=1\n' "$TEAM_WS" "$TEAM_ENV"
+  case "$engine" in
+    claude) printf '%q %q\n' "$engine_bin" "$first" ;;
+    codex)  printf '%q --no-alt-screen %q\n' "$engine_bin" "$first" ;;
+    agy)    printf '%q -i %q\n' "$engine_bin" "$first" ;;
+  esac
+  echo 'exec "${SHELL:-/bin/zsh}" -l'
+} > "$launcher"
+chmod +x "$launcher"
+
+utmux new-window -d -t "=$session:" -n "$win" -c "$TEAM_ROOT" "bash $(printf '%q' "$launcher")" ||
+  die "無法在 session $session 開 window $win"
+utmux set-option -w -t "=$session:=$win" @lead_ws "$TEAM_WS" 2>/dev/null || true
+
+echo "LEAD_STARTED ${session}:${win}"
+echo "引擎：${engine}；prompt：${prompt_file}。使用者切過去看：tmux select-window -t '${session}:${win}'"
+echo "這個 lead（呼叫本腳本的你）之後不要再操作工作線 ${TEAM_WS}。"
