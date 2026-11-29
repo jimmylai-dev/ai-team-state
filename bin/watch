@@ -10,6 +10,8 @@
 #   APPROVAL  某個 *-rd 停在核准畫面（依引擎套用 approval_pat）
 #   EXITED    某個 *-rd 的引擎已退出回 shell（沙箱拒絕、當掉…）
 #   TRUST     某個 *-rd 停在信任提示（TRUST_PATTERN）：必須問使用者
+#   IDLE      某個 *-rd 連續閒置超過 WATCH_IDLE 秒（預設 600；0 = 不偵測），且期間沒有它的 DONE／BLOCKED：
+#             例如對話被中斷（Conversation interrupted）停在輸入框，或沒寫 DONE 就停手
 #   TIMEOUT   逾時；附上各 agent 引擎、工作中／閒置與畫面最後一行，lead 判斷後再重開 watch
 # 啟動時就已存在的 APPROVAL / EXITED / TRUST 也會立刻回報：處理完再重開 watch。
 #
@@ -26,6 +28,12 @@ need_state
 
 timeout="${1:-1800}"
 interval=5
+idle_limit="${WATCH_IDLE:-600}"
+case "$idle_limit" in ''|*[!0-9]*) die "WATCH_IDLE 必須是非負整數秒：$idle_limit" ;; esac
+# 各 agent 連續閒置秒數，以 "agent=秒" 一行一筆存放（bash 3.2 沒有關聯陣列）
+idle_db=""
+idle_get() { printf '%s\n' "$idle_db" | awk -F= -v a="$1" '$1 == a { print $2; f = 1 } END { if (!f) print 0 }'; }
+idle_set() { idle_db="$(printf '%s\n' "$idle_db" | awk -F= -v a="$1" '$1 != a && $0 != ""'; printf '%s=%s' "$1" "$2")"; }
 offset_file="$LOGS/watch.offset"
 mkdir -p "$LOGS"
 touch "$EVENTS"
@@ -97,6 +105,19 @@ while :; do
       echo "APPROVAL ${a}（${e}）"
       pane_tail "$a" 25
       exit 0
+    fi
+    if [ "$idle_limit" -gt 0 ]; then
+      if pane_working "$a"; then
+        idle_set "$a" 0
+      else
+        idle="$(( $(idle_get "$a") + interval ))"
+        idle_set "$a" "$idle"
+        if [ "$idle" -ge "$idle_limit" ]; then
+          echo "IDLE ${a}（${e}）：連續閒置 ${idle}s，期間沒有 DONE／BLOCKED"
+          pane_tail "$a" 15
+          exit 0
+        fi
+      fi
     fi
   done
 

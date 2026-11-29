@@ -77,7 +77,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/send <agent> <msg>` | 送訊息並確認送出（依引擎判別工作中與核准字樣；支援 `@role` pane 與舊式 window；核准／信任／退出時拒送並印畫面；補 Enter 前確認輸入框內容） |
 | `bin/peek <agent> [n]` | 看畫面並附引擎與前景程式標題列（支援 `@role` pane 與舊式 window） |
 | `bin/wait-pane <agent> <regex> [秒]` | 等畫面出現字樣 |
-| `bin/watch [秒]` | 背景監看：DONE/BLOCKED（依 `TEAM_WS` 分線，附期間 START）、各引擎核准畫面（`APPROVAL <agent>（<engine>）`）、信任提示、引擎退出、逾時（附引擎與工作中／閒置）；支援 `WATCH_IGNORE` |
+| `bin/watch [秒]` | 背景監看：DONE/BLOCKED（依 `TEAM_WS` 分線，附期間 START）、各引擎核准畫面（`APPROVAL <agent>（<engine>）`）、信任提示、引擎退出、連續閒置（`WATCH_IDLE`，預設 600 秒）、逾時（附引擎與工作中／閒置）；支援 `WATCH_IGNORE` |
 | `bin/verify <proj> <slug>` | lead 在交件工作區的乾淨複本重跑編譯與測試（`verify/<proj>.sh`），寫報告並代寫事件（有 `TEAM_WS` 寫 `verify@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/verify <proj> --approve` | 讀過驗證腳本後登記其 hash；腳本被改過就拒跑 |
 | `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀沙箱審查（固定 `codex exec -s read-only`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |

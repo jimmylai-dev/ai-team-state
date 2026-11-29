@@ -169,7 +169,7 @@ bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <s
 | 結束碼 | stdout 第一行 | 意思 | lead 下一步 |
 |---|---|---|---|
 | `0` | `STARTED <agent>` | 已開工（工作中）；讀完任務書會寫 `START` | 背景開 `bin/watch`（3.1） |
-| `3` | `NEED_USER_TRUST <agent>` | 停在信任提示（選了會永久儲存且可自動執行程式碼） | **這是使用者的安全決定，lead 不可代選**：先用 AskUserQuestion 問，同意後查 pane id（`tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine}'`，有 `TMUX_SOCKET` 需加 `-L`，有工作線 session 為 `${TMUX_SESSION}-<ws>`）再操作。**各引擎預設游標不同**：`claude` 預設在 `No`（需 `Down` → `bin/peek` 確認 `❯` 指在 `Yes` → `Enter`）；**`agy` 與 `codex` 預設在 `Yes`**（同意時 `bin/peek` 確認後 `Enter`，不同意須先移到 `No`，絕不可盲送 `Enter`）。本腳本未送任何按鍵 |
+| `3` | `NEED_USER_TRUST <agent>` | 停在信任提示（選了會永久儲存且可自動執行程式碼） | **這是使用者的安全決定，lead 不可代選**：先用 AskUserQuestion 問，同意後查 pane id（`tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine}'`，有 `TMUX_SOCKET` 需加 `-L`，有工作線 session 為 `${TMUX_SESSION}-<ws>`）再操作。**各引擎預設游標不同**：`claude` 預設在 `No`（需 `Down` → `bin/peek` 確認 `❯` 指在 `Yes` → `Enter`）；**`agy` 與 `codex` 預設在 `Yes`**（同意時 `bin/peek` 確認後 `Enter`，不同意須先移到 `No`，絕不可盲送 `Enter`）。本腳本未送任何按鍵。`claude` 同意信任後通常會接著出現 `Adding a new directory`（`--add-dir $TEAM_STATE`，只對本 session 有效）：照 `bin/spawn-agent` 平常的自動處理方式，`Down` → `bin/peek` 確認 `❯` 指在 `Yes, add it` 且路徑是 `$TEAM_STATE` → `Enter`，再背景開 `bin/watch` |
 | `4` | `APPROVAL <agent>` | 停在核准畫面 | 依 3.2 與 [docs/manual-approval.md](./docs/manual-approval.md) 逐次判斷處理 |
 | `5` | `EXITED <agent>` | 15 秒內引擎沒起來（前景仍是 shell），或起來後又退出 | `bin/peek <agent>` 看畫面原因（參數、登入、沙箱、信任提示被當 Esc 等）→ 修正後重開 |
 | `6` | `TIMEOUT <agent>`、`IGNORED_ADD_DIR <agent>` 或 `AGY_FALLBACK <agent>` | 90 秒逾時未確認開工；`codex` 印出 `Ignoring --add-dir`；或 `agy` 未使用指定模型／effort 而改用其他模型 | `bin/peek <agent>` 判斷；`Ignoring --add-dir` 須查明再重開；`AGY_FALLBACK` 時 `agy` 已開始工作，先 `bin/send <agent> '/exit'` 停掉、查明再重開 |
@@ -271,6 +271,7 @@ lead 的對話回合不會自己醒來，所以**派工當下就要設好監看*
 | `APPROVAL <agent>（<engine>）` | 任一 `*-rd` 停在核准畫面（EVENTS.log 不會記核准卡住） |
 | `EXITED <agent>` | 任一 `*-rd` 的引擎退出回 shell |
 | `TRUST <agent>` | 任一 `*-rd` 停在信任提示 |
+| `IDLE <agent>（<engine>）` | 任一 `*-rd` 連續閒置超過 `WATCH_IDLE` 秒（預設 600，設 `0` 關閉），期間沒有 DONE／BLOCKED（例如對話被中斷停在輸入框） |
 | `TIMEOUT` | 逾時，附各 agent 引擎、工作中／閒置與畫面最後一行（若有期間的 `START` 一併列出） |
 
 watch 一結束就會通知 lead。**處理完該事件後立刻重開 watch**，直到沒有 agent 在跑。同條工作線多個 agent 同時在跑，一支 watch 就涵蓋全部。
@@ -292,6 +293,7 @@ watch 的讀取位置存在 `$LOGS/watch.offset`（有工作線時各線獨立�
 | `*-rd` / verify / review / logic-rd BLOCKED | 先判斷是否為環境假象；是就解除並告知 agent（或重跑）。指紋不符 = DONE 後工作區又被改：問清楚是 agent 還是使用者改的，請 agent 重新寫 handoff 與 DONE。其餘整理成選項問使用者 |
 | `APPROVAL` | 依 3.2 處理 |
 | `TRUST` | **一定要問使用者**（安全決定），同意才送 Enter；`bin/send` 在此狀態會拒絕送字 |
+| `IDLE` | `bin/peek` 看原因：對話被中斷（`Conversation interrupted`）或停手沒交件 → `bin/send` 請它接續原本的工作並補 handoff 與 DONE；在等 lead／使用者決定而閒置是正常的，處理完再重開 watch（可用 `WATCH_IGNORE` 或 `WATCH_IDLE=0` 略過） |
 | `EXITED` | `bin/peek` 看原因（沙箱、信任提示、當掉）→ 修正後 `bin/spawn-agent` 在原 pane 重開；任務進行中則依 [docs/restart-mid-task.md](./docs/restart-mid-task.md) |
 
 只有以下情況才停下來問使用者：**業務規則不明、需要 commit／push／merge／切分支、涉及永久放行或信任的安全決定、破壞性操作、不同做法各有取捨**。其餘都是 lead 的工作。
