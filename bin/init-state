@@ -28,4 +28,5 @@ if git -C "$TEAM_STATE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 fi
 
+warn_state_symlink
 echo "TEAM_STATE = $TEAM_STATE"

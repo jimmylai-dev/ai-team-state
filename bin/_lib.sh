@@ -9,6 +9,14 @@ ENV_FILE="${TEAM_ENV:-$TEAM_ROOT/team.env}"
 die()  { echo "錯誤：$*" >&2; exit 1; }
 warn() { echo "警告：$*" >&2; }
 
+# TEAM_STATE 的路徑經過 symlink 時，codex 的 workspace-write 沙箱會無法啟動，agent 每個指令都要核准。
+warn_state_symlink() {
+  local real
+  real="$(cd -P "$TEAM_STATE" 2>/dev/null && pwd)" || return 0
+  [ "$real" = "$TEAM_STATE" ] && return 0
+  warn "TEAM_STATE 的路徑經過 symlink：${TEAM_STATE} → ${real}。codex 沙箱會因此無法啟動，請把 team.env 的 TEAM_STATE 改成實體路徑 ${real}"
+}
+
 [ -f "$ENV_FILE" ] || die "找不到 ${ENV_FILE}。請先 cp $TEAM_ROOT/team.env.example $TEAM_ROOT/team.env 並填寫。"
 # 未設 TEAM_WS 時保留外層 TMUX_SESSION（供 team.env 未宣告或使用 ${TMUX_SESSION:-...} 時覆寫，與舊版相容）；
 # 設了 TEAM_WS（或承接自上層工作線派生的 TMUX_SESSION）時，先清掉再讀 team.env，確保以 team.env 基底重算不疊加。

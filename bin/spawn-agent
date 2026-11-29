@@ -25,6 +25,7 @@
 . "$(dirname "$0")/_lib.sh"
 need_state
 need_proj_root
+warn_state_symlink
 
 [ $# -eq 6 ] || die "用法：bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <slug>"
 proj="$1" dir="$2" engine="$3" model="$4" effort="$5" slug="$6"
