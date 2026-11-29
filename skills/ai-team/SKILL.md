@@ -28,13 +28,25 @@ cd -P "<本 skill 的 base directory>" && dirname "$(dirname "$(pwd)")"
 完整讀完 `<TEAM_ROOT>/CLAUDE.md`、`AGENT.md`、`GLOSSARY.md`、`README.md`、`roles/_rd-common.md`、`roles/review-rd.md`、`roles/logic-rd.md`，從此全程依 `AGENT.md` 行事。
 目前目錄不是框架時，`CLAUDE.md` 不會自動載入，所以這一步不能省。
 
-## 3. 開工檢查
+## 3. 選團隊
+
+框架可以帶多個團隊（AGENT.md §0「多個團隊與團隊補充規則」），依序決定這次用哪一份 env 檔，記為 `<env>`：
+
+1. 環境變數 `TEAM_ENV` 有值 → 用它。
+2. `~/.config/ai-team/teams/*.env` 有檔案 → 讀每份的 `PROJ_ROOT`；目前目錄在哪一份的 `PROJ_ROOT` 底下就用那一份。對到多份或都對不到時，列出團隊名稱問使用者。
+3. 都沒有 → 用 `<TEAM_ROOT>/team.env`。
+
+之後每次呼叫 `<TEAM_ROOT>/bin/...` 都帶 `TEAM_ENV=<env>`（與 `TEAM_WS` 一樣不會跨呼叫保留）。回報時說明用的是哪個團隊。
+
+完成條件：已決定 `<env>`，且該檔存在。
+
+## 4. 開工檢查
 
 執行 `AGENT.md` §0「開工順序」1～5 步。
 
-完成條件：`team.env` 存在、`bin/init-state` 通過、`$TEAM_STATE/PROJECTS.md` 已讀、現有的工作線 session／agent pane 與 `EVENTS.log` 最後幾行已看過。缺設定就問使用者，問到為止。
+完成條件：`<env>` 存在、`bin/init-state` 通過、`$TEAM_STATE/PROJECTS.md` 已讀（有 `$TEAM_STATE/LEAD.md` 也已讀）、現有的工作線 session／agent pane 與 `EVENTS.log` 最後幾行已看過。缺設定就問使用者，問到為止。
 
-## 4. 依參數分流
+## 5. 依參數分流
 
 參數：`$ARGUMENTS`
 

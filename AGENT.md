@@ -30,7 +30,7 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 1. `team.env` 不存在 → 問使用者 `TEAM_STATE` 要放哪裡、`PROJ_ROOT`、session 名稱、預設模型，再從 `team.env.example` 建立。**不要自己猜。**
 2. `bin/init-state`：建立／檢查 `TEAM_STATE`。它若警告 `TEAM_STATE` 在 git repo 內且未被忽略，先跟使用者處理，不要繼續。
 3. 確認 `tmux -V`（需 3.2 以上）以及本次會用到的引擎 CLI 在 PATH（`codex --version`、`claude --version`、`agy --version`；`bin/review` 與 `bin/logic` 固定用 `codex`）。若會派 `agy` 開發 agent，首次使用須先跑 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 註冊全域安全 hook。不在 PATH 就先解決環境，不要硬跑。
-4. 讀 `$TEAM_STATE/PROJECTS.md`。還有 `<...>` 未填就問使用者。`ls $PROJ_ROOT` 確認列的專案目錄都在；不在就問，**不要自己猜或自己 clone**。
+4. 讀 `$TEAM_STATE/PROJECTS.md`；`$TEAM_STATE/LEAD.md` 存在時接著完整讀它（見下方「團隊補充規則」）。還有 `<...>` 未填就問使用者。`ls $PROJ_ROOT` 確認列的專案目錄都在；不在就問，**不要自己猜或自己 clone**。
 5. `tmux ls` 看現有工作線 session（有 `TMUX_SOCKET` 需加 `-L`），並用 `tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine} #{pane_current_command}'` 看本 session 現有 agent（有工作線時 session 為 `${TMUX_SESSION}-<ws>`）；`tail -30 $TEAM_STATE/EVENTS.log` 與 `tasks/` 下各任務書的「狀態」看上次進度。
 6. **向使用者確認本次 issue／工作線名稱（若開工作線）／涉及專案**。定好工作線、派工之前，依下方「開新 lead window」先問要不要另開一個 lead。**分支由 lead 或使用者在派工前切好**（agent 不准 checkout）；要 lead 切分支屬 git 操作，先問。
 
@@ -44,6 +44,17 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 - **事件分線靠 `<agent>` 欄**：有工作線時，`bin/spawn-agent` 會在初始 prompt 指示 agent 寫 `EVENTS.log` 時填 `<proj>-rd@<ws>`，`bin/new-task` 若帶 `TEAM_WS` 也會自動寫入任務書；`bin/verify`、`bin/review`、`bin/logic` 自動代寫 `verify@<ws>`、`review-rd@<ws>`、`logic-rd@<ws>`；`bin/event` 仍會為 `<proj>-rd@<ws>` 計算工作區指紋 `fp=`。`bin/watch` 只收 `@<ws>` 的事件，以及不含 `@` 但該角色在本 session 有 pane 的事件（agent 忘了加 `@ws` 的退路）；`bin/verify`、`bin/review`、`bin/fingerprint` 查歷史事件也採相同規則，不會被其他工作線的 `@other` 干擾。
 - **專案鎖**：`<proj>-rd` 若正在同一 `TMUX_SESSION` 基底的其他工作線執行（非 shell），`bin/spawn-agent` 會拒絕（同一個專案工作區不能兩條工作線同時改）。`review-rd` 與 `logic-rd` 是唯讀執行，可各線獨立跑。
 - **向下相容**：不設 `TEAM_WS` 時行為與舊版相同（session `${TMUX_SESSION}`、log 放 `$TEAM_STATE/.logs/`、只收不含 `@` 的事件）；升級前以角色命名的舊式 window 仍可直接 `peek`／`send`／`wait-pane`／`watch`。`TMUX_SOCKET` 照常生效，看某條線畫面：`tmux -L <TMUX_SOCKET> attach -t <TMUX_SESSION>-<ws>`（未設 `TMUX_SOCKET` 則省去 `-L`）。
+
+### 多個團隊與團隊補充規則（`LEAD.md`）
+
+同一份框架可以帶多個團隊（例如個人專案與公司專案），每個團隊一份 env 檔，執行腳本前設 `TEAM_ENV=<env 檔>` 切換；沒設就用 `$TEAM_ROOT/team.env`。各團隊的 `TEAM_STATE`、`PROJ_ROOT` 分開，任務書、事件、教訓互不混用。env 檔含本機路徑，放在框架 repo 外（建議 `~/.config/ai-team/teams/<團隊>.env`），不要 commit。
+
+**團隊補充規則**：團隊特有、不能寫進本框架的流程規則（內部系統、資料庫、內部核准、內部知識庫的用法）寫在 `$TEAM_STATE/LEAD.md`。
+
+- lead 開工時讀完本檔後接著讀它，之後全程同時遵守。
+- `LEAD.md` 只能**加限制或補充**，不能放寬本檔的安全規則（git 寫入、核准、信任提示、`kill-server`、專案鎖）。兩者衝突時，安全規則以本檔為準，其餘以 `LEAD.md` 為準。
+- 專案層級的規則仍寫在 `PROJECTS.md` 與各專案 role；`LEAD.md` 只放跨專案、整個團隊都適用的。
+- 本框架 repo 是公開的：團隊特有的內容只能放在 `TEAM_STATE`，不准寫回本 repo（見 README「公開 repo 的防外洩檢查」）。
 
 ### 開新 lead window（派工前先問）
 

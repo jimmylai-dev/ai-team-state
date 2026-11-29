@@ -17,7 +17,7 @@ lead 不寫專案的程式，只派工與彙整。協作模型用語見 [GLOSSAR
 
 | 角色 | 入口 |
 |------|------|
-| team lead | [AGENT.md](./AGENT.md)（流程）、[GLOSSARY.md](./GLOSSARY.md)（用語）、`$TEAM_STATE/PROJECTS.md`（專案組設定） |
+| team lead | [AGENT.md](./AGENT.md)（流程）、[GLOSSARY.md](./GLOSSARY.md)（用語）、`$TEAM_STATE/PROJECTS.md`（專案組設定）、`$TEAM_STATE/LEAD.md`（團隊補充規則，有的話） |
 | `<proj>-rd`（開發 agent） | [roles/_rd-common.md](./roles/_rd-common.md)（共用規範）＋ `$TEAM_STATE/roles/<proj>-rd.md`（專案專屬，由 `bin/spawn-agent` 一起帶入） |
 | `review-rd` | [roles/review-rd.md](./roles/review-rd.md)（由 `bin/review` 帶入） |
 | `logic-rd` | [roles/logic-rd.md](./roles/logic-rd.md)（由 `bin/logic` 帶入，查邏輯用） |
