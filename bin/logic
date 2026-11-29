@@ -71,7 +71,7 @@ elif [ "$proj" != "-" ]; then
   if [ -d "$PROJ_ROOT/$proj" ]; then
     add_dir "$proj"
   else
-    die "找不到專案目錄 $PROJ_ROOT/$proj；若目錄名與 <proj> 不同，請在輪次後指定專案目錄名（例：bin/logic $proj $slug $model $effort $round <專案目錄名>）"
+    die "找不到專案目錄 $PROJ_ROOT/${proj}；若目錄名與 <proj> 不同，請在輪次後指定專案目錄名（例：bin/logic $proj $slug $model $effort $round <專案目錄名>）"
   fi
 fi
 
@@ -101,7 +101,7 @@ elif [ "$dir_count" -gt 1 ]; then
   scope_block="$(printf -- '- 專案：%s，工作目錄：%s\n- 查核專案目錄：\n%s' "$proj" "$exec_cwd" "$target_lines")"
 else
   exec_cwd="$PROJ_ROOT"
-  scope_block="- 專案：跨專案或不限單一專案（工作目錄：$exec_cwd，依問題書範圍查閱對應專案）"
+  scope_block="- 專案：跨專案或不限單一專案（工作目錄：${exec_cwd}，依問題書範圍查閱對應專案）"
 fi
 
 proj_role_line=""
@@ -117,7 +117,7 @@ if [ "$round" -gt 1 ]; then
 fi
 
 prompt="$(cat <<EOF
-請先閱讀 $role_file，並全程遵守其中規範。然後執行一次邏輯查核：
+請先閱讀 ${role_file}，並全程遵守其中規範。然後執行一次邏輯查核：
 
 - 查核輪次：第 $round 問
 $scope_block

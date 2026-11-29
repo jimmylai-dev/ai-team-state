@@ -9,7 +9,7 @@
 
 [ $# -ge 2 ] || die "用法：bin/wait-pane <agent> <regex> [timeout]"
 agent="$1" pattern="$2" timeout="${3:-30}"
-agent_exists "$agent" || die "找不到 agent：$agent（session $TMUX_SESSION；有工作線要帶 TEAM_WS）"
+agent_exists "$agent" || die "找不到 agent：${agent}（session ${TMUX_SESSION}；有工作線要帶 TEAM_WS）"
 
 i=0
 while [ "$i" -lt "$timeout" ]; do

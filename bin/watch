@@ -94,7 +94,7 @@ while :; do
       exit 0
     fi
     if pane_waiting_on "$a" "$(approval_pat "$e")"; then
-      echo "APPROVAL $a（$e）"
+      echo "APPROVAL ${a}（${e}）"
       pane_tail "$a" 25
       exit 0
     fi
@@ -113,7 +113,7 @@ while :; do
     for a in $(agents); do
       e="$(pane_engine "$a")"
       if pane_working "$a"; then s="工作中"; else s="閒置"; fi
-      echo "== $a（$e，$s）：$(pane_tail "$a" 1)"
+      echo "== ${a}（${e}，${s}）：$(pane_tail "$a" 1)"
     done
     exit 0
   fi

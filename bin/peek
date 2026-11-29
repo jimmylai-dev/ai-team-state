@@ -8,7 +8,7 @@
 
 [ $# -ge 1 ] || die "用法：bin/peek <agent> [行數]"
 agent="$1" lines="${2:-30}"
-agent_exists "$agent" || die "找不到 agent：$agent（session $TMUX_SESSION；有工作線要帶 TEAM_WS）"
+agent_exists "$agent" || die "找不到 agent：${agent}（session ${TMUX_SESSION}；有工作線要帶 TEAM_WS）"
 
 t="$(agent_target "$agent")"
 engine="$(pane_engine "$agent")"

@@ -12,7 +12,7 @@
 [ $# -ge 2 ] || die "用法：bin/send <agent> <訊息...>"
 agent="$1"; shift
 msg="$*"
-agent_exists "$agent" || die "找不到 agent：$agent（session $TMUX_SESSION；有工作線要帶 TEAM_WS）"
+agent_exists "$agent" || die "找不到 agent：${agent}（session ${TMUX_SESSION}；有工作線要帶 TEAM_WS）"
 
 engine="$(pane_engine "$agent")"
 working="$(working_pat "$engine")"
@@ -27,13 +27,13 @@ reject() {
 guard_pane() {
   local action="$1"
   if pane_is_shell "$agent"; then
-    reject "$agent 的引擎（$engine）已退出（pane 在 shell），${action}。請看 bin/peek $agent"
+    reject "$agent 的引擎（${engine}）已退出（pane 在 shell），${action}。請看 bin/peek $agent"
   fi
   if pane_waiting_on "$agent" "$TRUST_PATTERN"; then
     reject "$agent 停在信任提示，${action}。這需要使用者決定"
   fi
   if pane_waiting_on "$agent" "$approval"; then
-    reject "$agent 停在核准畫面（$engine），${action}。請先依 AGENT.md §3.2 處理"
+    reject "$agent 停在核准畫面（${engine}），${action}。請先依 AGENT.md §3.2 處理"
   fi
 }
 
