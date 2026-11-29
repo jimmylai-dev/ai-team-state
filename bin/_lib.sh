@@ -18,7 +18,12 @@ warn_state_symlink() {
   warn "TEAM_STATE 的路徑經過 symlink：${TEAM_STATE} → ${real}。codex 沙箱會因此無法啟動，請把 team.env 的 TEAM_STATE 改成實體路徑 ${real}"
 }
 
-[ -f "$ENV_FILE" ] || die "找不到 ${ENV_FILE}。請先 cp $TEAM_ROOT/team.env.example $TEAM_ROOT/team.env 並填寫。"
+if [ ! -f "$ENV_FILE" ]; then
+  if [ -z "${TEAM_ENV:-}" ] && ls "$HOME"/.config/ai-team/teams/*.env >/dev/null 2>&1; then
+    die "沒有設 TEAM_ENV，也找不到 ${ENV_FILE}。這台機器的團隊 env 檔在 ~/.config/ai-team/teams/：$(cd "$HOME/.config/ai-team/teams" && ls *.env | tr '\n' ' ')請用 TEAM_ENV=<env 檔> 指定。"
+  fi
+  die "找不到 ${ENV_FILE}。請先 cp $TEAM_ROOT/team.env.example 到 ~/.config/ai-team/teams/<團隊>.env（或 $TEAM_ROOT/team.env）並填寫。"
+fi
 # 未設 TEAM_WS 時保留外層 TMUX_SESSION（供 team.env 未宣告或使用 ${TMUX_SESSION:-...} 時覆寫，與舊版相容）；
 # 設了 TEAM_WS（或承接自上層工作線派生的 TMUX_SESSION）時，先清掉再讀 team.env，確保以 team.env 基底重算不疊加。
 if [ -n "${TEAM_WS:-}" ]; then
