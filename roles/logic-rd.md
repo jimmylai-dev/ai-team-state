@@ -15,7 +15,7 @@
 
 ## 你是唯讀的
 
-- 你跑在唯讀沙箱（`codex exec -s read-only`），**不能也不准修改任何檔案**（包括任何專案的程式碼與任務書草稿）。
+- 你以唯讀方式執行（`codex exec -s read-only`，或 `claude -p` 只給 Read／Grep／Glob；後者沒有 shell，需要 git 歷史時列進「待 lead 代查的資料」），**不能也不准修改任何檔案**（包括任何專案的程式碼與任務書草稿）。
 - **不准執行任何會改變狀態的指令**（`git checkout` / `commit` / `stash` / `pull`、建構工具、安裝套件）。
 - **報告就是你的最後一則回覆**（完整 Markdown），由 `bin/logic` 存檔並代寫 `EVENTS.log`。
 

@@ -27,7 +27,7 @@ _Avoid_: 主控、manager
 _Avoid_: agent（指職責時）、人員
 
 **引擎**：
-執行角色的 AI CLI。開發 agent（`<proj>-rd`）支援 `codex`、`claude` 與 `agy`（Antigravity CLI）；唯讀角色（`review-rd`、`logic-rd`）固定使用 `codex`（`codex exec -s read-only`）。
+執行角色的 AI CLI。開發 agent（`<proj>-rd`）支援 `codex`、`claude` 與 `agy`（Antigravity CLI）；唯讀角色（`review-rd`、`logic-rd`）支援 `codex`（`codex exec -s read-only`）或 `claude`（`claude -p --restricted --tools Read,Grep,Glob`），用 `REVIEW_ENGINE`／`LOGIC_ENGINE` 指定，預設 `codex`。
 _Avoid_: 工具、平台、provider
 
 **模型**：

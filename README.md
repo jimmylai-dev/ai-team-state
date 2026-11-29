@@ -1,6 +1,6 @@
 # README — ai-team-state
 
-多專案多引擎 agent 協作框架：一個 team lead 帶多個開發 agent（支援 `codex`、`claude`、`agy`）＋ 唯讀審查與邏輯查核 agent（`bin/review`、`bin/logic` 固定走 `codex exec -s read-only`），分工開發各自負責的專案。
+多專案多引擎 agent 協作框架：一個 team lead 帶多個開發 agent（支援 `codex`、`claude`、`agy`）＋ 唯讀審查與邏輯查核 agent（`bin/review`、`bin/logic` 以唯讀方式執行，引擎可選 `codex` 或 `claude`），分工開發各自負責的專案。
 lead 不寫專案的程式，只派工與彙整。協作模型用語見 [GLOSSARY.md](./GLOSSARY.md)。
 
 ## 框架與資料分開
@@ -80,8 +80,8 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/watch [秒]` | 背景監看：DONE/BLOCKED（依 `TEAM_WS` 分線，附期間 START）、各引擎核准畫面（`APPROVAL <agent>（<engine>）`）、信任提示、引擎退出、連續閒置（`WATCH_IDLE`，預設 600 秒）、逾時（附引擎與工作中／閒置）；支援 `WATCH_IGNORE` |
 | `bin/verify <proj> <slug>` | lead 在交件工作區的乾淨複本重跑編譯與測試（`verify/<proj>.sh`），寫報告並代寫事件（有 `TEAM_WS` 寫 `verify@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/verify <proj> --approve` | 讀過驗證腳本後登記其 hash；腳本被改過就拒跑 |
-| `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀沙箱審查（固定 `codex exec -s read-only`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
-| `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀沙箱邏輯查核（固定 `codex exec -s read-only`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
+| `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
+| `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋（依 `TEAM_WS` 分線）；結案前必跑 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bootstrap/install-agy-hook.sh` | 冪等註冊 `bootstrap/agy-gate.py` 為全域 agy PreToolUse hook（key `"ai-team-state-gate"`，只在 `TEAM_AGY_POLICY=rd` 時介入） |

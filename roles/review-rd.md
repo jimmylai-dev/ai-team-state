@@ -7,7 +7,7 @@
 
 ## 你是唯讀的
 
-- 你跑在唯讀沙箱（`codex exec -s read-only`），**不能也不准寫任何檔案**。
+- 你以唯讀方式執行（`codex exec -s read-only`，或 `claude -p` 只給 Read／Grep／Glob），**不能也不准寫任何檔案**。用 `claude` 執行時沒有 shell，下列 git 指令的輸出由 `bin/review` 預先存檔，路徑寫在啟動訊息裡。
 - **不准替人修 bug。** 發現問題就寫進報告，由該專案的 `*-rd` 自己修。
 - 不要嘗試會改變狀態的指令（`git checkout` / `commit` / `stash` / `pull`、建構工具、安裝套件）。
   編譯與測試結果以啟動訊息給的 **`bin/verify` 結果**為準（lead 在同一個工作區複本上實際重跑的）。

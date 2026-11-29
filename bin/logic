@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# bin/logic — 以唯讀沙箱跑一次 logic-rd（codex exec -s read-only），請用背景執行
+# bin/logic — 以唯讀方式跑一次 logic-rd，請用背景執行
 #
 #   bin/logic <proj|-> <slug> <模型> <effort> [輪次=1] [專案目錄名...]
+#   LOGIC_ENGINE=claude bin/logic …        # 改用 claude（預設 codex）
 #
+# - 引擎由 LOGIC_ENGINE 決定（codex｜claude，預設 codex），兩種都不會出現核准畫面：
+#   - codex：codex exec -s read-only，由 OS 沙箱保證唯讀。
+#   - claude：claude -p --restricted --tools Read,Grep,Glob，在工作目錄執行；沒有寫檔與執行指令的工具，
+#     檔案工具限在工作目錄、TEAM_STATE、TEAM_ROOT。不能跑 git log／show／blame，需要時列進「待 lead 代查的資料」。
 # - <proj> 寫問題涉及的專案簡稱；跨多個專案或不屬單一專案寫「-」。
 # - 專案目錄名（$PROJ_ROOT 底下）為選填；要指定專案目錄名時，[輪次] 不可省略（必須是不含前導零的正整數）：
 #   - 省略專案目錄名且 <proj> 非「-」：自動檢查 $PROJ_ROOT/<proj> 作為單一專案目錄。
@@ -35,8 +40,13 @@ esac
 case "$slug" in
   ''|*/*|*[[:space:]]*) die "slug 格式不合法：$slug" ;;
 esac
+engine="${LOGIC_ENGINE:-codex}"
+case "$engine" in
+  codex|claude) ;;
+  *) die "LOGIC_ENGINE 只能是 codex 或 claude：$engine" ;;
+esac
 [ -n "$model" ] || die "未指定模型（必須先問使用者，不可省略）"
-check_effort "$effort"
+check_effort "$engine" "$effort"
 
 round=1
 if [ $# -ge 1 ]; then
@@ -85,7 +95,11 @@ log_rel="${log#$TEAM_STATE/}"
 
 [ -f "$role_file" ] || die "找不到 role：$role_file"
 [ -f "$task" ]      || die "找不到問題書：$task"
-command -v "$CODEX_BIN" >/dev/null || die "找不到 codex：$CODEX_BIN"
+if [ "$engine" = codex ]; then
+  command -v "$CODEX_BIN" >/dev/null || die "找不到 codex：$CODEX_BIN"
+else
+  command -v "$CLAUDE_BIN" >/dev/null || die "找不到 claude：$CLAUDE_BIN"
+fi
 
 if [ "$round" -eq 1 ]; then
   [ ! -e "$report" ] || die "第 1 輪但報告已存在：${report}（第 2 輪起請指定輪次）"
@@ -116,6 +130,12 @@ if [ "$round" -gt 1 ]; then
   round_hint="請先讀前幾輪查核報告與問題書新增的「第 $round 問」，本輪只輸出「## 第 $round 問」一節（會 append 到原報告後面）。"
 fi
 
+engine_line=""
+if [ "$engine" = claude ]; then
+  engine_line="你沒有 shell，只能用 Read／Grep／Glob 讀檔，不能執行 git log／show／blame；需要 git 歷史才能判定時，列進「待 lead 代查的資料」。
+"
+fi
+
 prompt="$(cat <<EOF
 請先閱讀 ${role_file}，並全程遵守其中規範。然後執行一次邏輯查核：
 
@@ -125,7 +145,7 @@ $scope_block
 $proj_role_line
 $prev_line
 
-你在唯讀沙箱裡，不能寫任何檔案。$round_hint
+${engine_line}你在唯讀環境裡，不能寫任何檔案。$round_hint
 報告請直接作為你的最後一則回覆輸出（完整 Markdown），
 最後一行固定為：SUMMARY: <一句話總結各問題結論>
 EOF
@@ -141,10 +161,16 @@ fi
 
 mkdir -p "$LOGS" "$TEAM_STATE/handoff"
 rm -f "$out"
-echo "邏輯查核中：$proj $slug 第 $round 問（模型 ${model}，effort ${effort}，cwd=${exec_cwd}），log：$log"
+echo "邏輯查核中：$proj $slug 第 $round 問（引擎 ${engine}，模型 ${model}，effort ${effort}，cwd=${exec_cwd}），log：$log"
 
 set +e
-if [ "$need_skip_git" = 1 ]; then
+if [ "$engine" = claude ]; then
+  # 只給 Read/Grep/Glob，prompt 放在 -- 之後，以免被 --add-dir 吃掉。
+  (cd "$exec_cwd" &&
+    "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --restricted --tools Read,Grep,Glob \
+      --strict-mcp-config --permission-prompts none --no-session-persistence \
+      --add-dir "$TEAM_STATE" --add-dir "$TEAM_ROOT" -- "$prompt") </dev/null >"$out" 2>"$log"
+elif [ "$need_skip_git" = 1 ]; then
   "$CODEX_BIN" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only --skip-git-repo-check -C "$exec_cwd" -o "$out" "$prompt" </dev/null >"$log" 2>&1
 else
   "$CODEX_BIN" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only -C "$exec_cwd" -o "$out" "$prompt" </dev/null >"$log" 2>&1
@@ -153,7 +179,7 @@ rc=$?
 set -e
 
 if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
-  blocked "codex exec 失敗 rc=${rc}，見 $log_rel"
+  blocked "$engine 查核失敗 rc=${rc}，見 $log_rel"
 fi
 
 summary="$({ grep -E '^SUMMARY: ' "$out" || true; } | tail -1 | sed 's/^SUMMARY: //')"
