@@ -3,8 +3,9 @@
 #
 #   bin/logic <proj|-> <slug> <模型> <effort> [輪次=1] [專案目錄名...]
 #   LOGIC_ENGINE=claude bin/logic …        # 改用 claude（預設 codex）
+#   LOGIC_ENGINE=claude-<帳號> bin/logic …      # 指定 claude 帳號（$HOME/.claude-<帳號>）
 #
-# - 引擎由 LOGIC_ENGINE 決定（codex｜claude，預設 codex），兩種都不會出現核准畫面：
+# - 引擎由 LOGIC_ENGINE 決定（codex｜claude｜claude-<帳號>，預設 codex），兩種都不會出現核准畫面：
 #   - codex：codex exec -s read-only，由 OS 沙箱保證唯讀。
 #   - claude：claude -p --restricted --tools Read,Grep,Glob，在工作目錄執行；沒有寫檔與執行指令的工具，
 #     檔案工具限在工作目錄、TEAM_STATE、TEAM_ROOT。不能跑 git log／show／blame，需要時列進「待 lead 代查的資料」。
@@ -41,10 +42,16 @@ case "$slug" in
   ''|*/*|*[[:space:]]*) die "slug 格式不合法：$slug" ;;
 esac
 engine="${LOGIC_ENGINE:-codex}"
+claude_dir=""
 case "$engine" in
-  codex|claude) ;;
-  *) die "LOGIC_ENGINE 只能是 codex 或 claude：$engine" ;;
+  codex) ;;
+  *)
+    is_claude_engine "$engine" || die "LOGIC_ENGINE 只能是 codex、claude 或 claude-<帳號>：$engine"
+    claude_dir="$(claude_config_dir "$(claude_account "$engine")")"
+    engine=claude
+    ;;
 esac
+if [ -n "$claude_dir" ]; then export CLAUDE_CONFIG_DIR="$claude_dir"; fi
 [ -n "$model" ] || die "未指定模型（必須先問使用者，不可省略）"
 check_effort "$engine" "$effort"
 

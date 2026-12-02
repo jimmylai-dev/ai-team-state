@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # bin/spawn-agent — 開（或在原 pane 重開）一個開發 agent，並直接帶入共用與專案 role、任務書
 #
-#   bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <slug>
-#   TEAM_WS=<ws> bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <slug>
+#   bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模型> <effort> <slug>
+#   TEAM_WS=<ws> bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模型> <effort> <slug>
 #
 # - agent 名稱固定為 <proj>-rd，放在 session 的 agents window（一角色一 pane，pane 選項 @role=<agent>、@engine=<engine>）。
 # - 引擎支援 codex、claude、agy：
+#   - claude-<帳號>（如 claude-sub）用 $HOME/.claude-<帳號> 當設定目錄；只寫 claude 時看 CLAUDE_ACCOUNT_FILE／CLAUDE_ACCOUNT（_lib.sh）。
 #   - agy 的 <模型> 用不帶 effort 的名稱（如 gemini-4-neon），啟動前檢查 hook 已註冊與 agy models 清單。
 #   - claude／agy 的 <effort> 僅允許 low/medium/high/xhigh/max；codex 維持非空且 [A-Za-z0-9_-]。
 # - 工作線：TEAM_WS=<ws> 時開在 session ${TMUX_SESSION_BASE}-<ws>，不設就是 ${TMUX_SESSION_BASE}（AGENT.md §0）。
@@ -27,7 +28,7 @@ need_state
 need_proj_root
 warn_state_symlink
 
-[ $# -eq 6 ] || die "用法：bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <slug>"
+[ $# -eq 6 ] || die "用法：bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模型> <effort> <slug>"
 proj="$1" dir="$2" engine="$3" model="$4" effort="$5" slug="$6"
 agent="$proj-rd"
 cwd="$PROJ_ROOT/$dir"
@@ -35,7 +36,13 @@ common_role="$TEAM_ROOT/roles/_rd-common.md"
 role="$TEAM_STATE/roles/$agent.md"
 task="$TEAM_STATE/tasks/$proj-$slug.md"
 
-case "$engine" in codex|claude|agy) ;; *) die "引擎只能是 codex、claude 或 agy：$engine" ;; esac
+case "$engine" in codex|agy) ;; *) is_claude_engine "$engine" || die "引擎只能是 codex、claude、claude-<帳號> 或 agy：$engine" ;; esac
+claude_acct="" claude_dir=""
+if is_claude_engine "$engine"; then
+  claude_acct="$(claude_account "$engine")"
+  claude_dir="$(claude_config_dir "$claude_acct")"
+  engine=claude
+fi
 [ -n "$model" ] || die "未指定模型（必須先問使用者，不可省略）"
 check_effort "$engine" "$effort"
 [ -d "$cwd" ]         || die "專案目錄不存在：$cwd"
@@ -83,7 +90,9 @@ fi
 
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # tmux pane 的 shell 不會繼承本行程的環境，TEAM_ENV、TEAM_WS 與 AGY_HOOKS_FILE 要明確帶入
-launch="TEAM_ENV=$(q "$TEAM_ENV") TEAM_WS=$(q "$TEAM_WS") AGY_HOOKS_FILE=$(q "$AGY_HOOKS_FILE") $(q "$TEAM_ROOT/bin/_launch") $(q "$agent") $(q "$engine") $(q "$model") $(q "$effort") $(q "$prompt_file")"
+acct_env=""
+[ -z "$claude_dir" ] || acct_env="CLAUDE_CONFIG_DIR=$(q "$claude_dir") "
+launch="${acct_env}TEAM_ENV=$(q "$TEAM_ENV") TEAM_WS=$(q "$TEAM_WS") AGY_HOOKS_FILE=$(q "$AGY_HOOKS_FILE") $(q "$TEAM_ROOT/bin/_launch") $(q "$agent") $(q "$engine") $(q "$model") $(q "$effort") $(q "$prompt_file")"
 
 win="=$TMUX_SESSION:=$AGENTS_WIN"
 new_win=0
@@ -126,7 +135,7 @@ sleep 1   # 讓新 pane 的 shell 先起來
 tmux send-keys -t "$t" -l -- "$launch"
 tmux send-keys -t "$t" Enter
 
-echo "已啟動 ${agent}（${engine} / 模型 ${model} / effort ${effort}，session ${TMUX_SESSION}，pane ${t}），等待畫面…" >&2
+echo "已啟動 ${agent}（${engine}${claude_acct:+ 帳號 $claude_acct} / 模型 ${model} / effort ${effort}，session ${TMUX_SESSION}，pane ${t}），等待畫面…" >&2
 
 working="$(working_pat "$engine")"
 approval="$(approval_pat "$engine")"

@@ -17,7 +17,7 @@
 | `TEAM_ROOT`（本資料夾） | 流程文件、[GLOSSARY.md](./GLOSSARY.md)、`docs/`、`templates/`、`roles/_rd-common.md`、`roles/review-rd.md`、`roles/logic-rd.md`、`bootstrap/`（`claude-rd.settings.json`、`agy-gate.py`、`install-agy-hook.sh`）、`bin/` 腳本、`team.env.example` | 進版控 |
 | `TEAM_STATE`（`team.env` 指定） | `PROJECTS.md`、`roles/<proj>-rd.md`、`tasks/`、`handoff/`、`EVENTS.log`、`.logs/` | **不進版控** |
 
-設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
+設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
 要跑另一個 team：另一份 env 檔，執行腳本前設 `TEAM_ENV=<路徑>`。同一個 team 內同時跑多個任務：用工作線 `TEAM_WS=<ws>`（見下方「工作線」）。
 
 **所有 tmux／引擎操作都用 `bin/` 腳本**，不要手打 tmux 指令（容易漏參數）。腳本會自己讀 team.env。
@@ -142,6 +142,7 @@ TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字>
 
 - **引擎範圍**：
   - 開發 agent（`<proj>-rd`）：支援 **`codex`**、**`claude`**、**`agy`**（Antigravity CLI），同一 `agents` window 內可混合並存。
+  - **claude 帳號**：引擎寫 `claude-<帳號>`（如 `claude-sub`）就用 `$HOME/.claude-<帳號>` 當設定目錄，額度跟著該帳號；`REVIEW_ENGINE`／`LOGIC_ENGINE` 也接受同樣寫法。只寫 `claude` 時，帳號依序取 env 檔的 `CLAUDE_ACCOUNT_FILE` 內容、`CLAUDE_ACCOUNT`，都空就用 claude 的預設設定目錄。設定目錄不存在時腳本會拒絕啟動，請使用者先登入。問引擎時一併問帳號（使用者沒提就照 env 檔的預設）。
   - 審查與邏輯查核（`bin/review`、`bin/logic`）：支援 **`codex`**（`codex exec -s read-only`，OS 沙箱保證唯讀）與 **`claude`**（`claude -p --restricted --tools Read,Grep,Glob`，沒有寫檔與執行指令的工具），一次跑完、不進互動 tmux pane。用 `REVIEW_ENGINE=<engine>`／`LOGIC_ENGINE=<engine>` 指定，預設 `codex`。`claude` 不能跑 git：`bin/review` 會先把 HEAD、status 與對 base 的 diff 寫成 `$LOGS/review-<proj>-<slug>-r<N>.git.txt` 交給它；`bin/logic` 需要 git 歷史時會列進「待 lead 代查的資料」。
 - **模型與 effort 來源**（**不要自己編模型名稱**，其餘讓使用者用 Other 輸入）：
   - `codex`：模型看 `~/.codex/config.toml` 的預設模型與使用者之前指定過的（`team.env` 的 `DEFAULT_MODEL` 有值代表使用者已同意沿用，換模型才問）；effort 為 `model_reasoning_effort`（非空且僅含 `[A-Za-z0-9_-]`，常見如 `low`／`medium`／`high`）。
@@ -164,14 +165,14 @@ bin/new-task <proj> <專案目錄名> <slug>     # → $TEAM_STATE/tasks/<proj>-
 ### 2.3 開 agent
 
 ```bash
-bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <slug>
-# 有工作線時：TEAM_WS=<ws> bin/spawn-agent <proj> <專案目錄名> <codex|claude|agy> <模型> <effort> <slug>
+bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模型> <effort> <slug>
+# 有工作線時：TEAM_WS=<ws> bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模型> <effort> <slug>
 ```
 
 - 初始 prompt 直接帶「讀 `$TEAM_ROOT/roles/_rd-common.md` 與 `$TEAM_STATE/roles/<proj>-rd.md` → 讀任務書」（有 `TEAM_WS` 時一併要求事件 agent 欄填 `<proj>-rd@<ws>`），不必再另外 send-keys（啟動前會檢查兩份 role、任務書與對應引擎執行檔存在）。
 - 透過內部啟動器 `bin/_launch` 以 `exec` 啟動引擎（確保 pane 前景程式為引擎本身，`pane_is_shell` 才能正確判別退出）：
   - **`codex`**：`codex -m <模型> -c model_reasoning_effort="<effort>" -s workspace-write -a $CODEX_APPROVAL --add-dir $TEAM_STATE --no-alt-screen "<prompt>"`
-  - **`claude`**：`claude "<prompt>" --model <模型> --effort <effort> --permission-mode auto --settings <settings> --add-dir $TEAM_STATE`（`prompt` 放第一個位置參數以免被 `--add-dir` 吃掉；`<settings>` 是 `$TEAM_ROOT/bootstrap/claude-rd.settings.json`，有 `$TEAM_ROOT/.local/claude-rd.settings.json` 時改用兩者合併的檔案，見下方「安全邊界」）
+  - **`claude`**：`claude "<prompt>" --model <模型> --effort <effort> --permission-mode auto --settings <settings> --add-dir $TEAM_STATE`（`prompt` 放第一個位置參數以免被 `--add-dir` 吃掉；有指定帳號時前面加 `CLAUDE_CONFIG_DIR=$HOME/.claude-<帳號>`；`<settings>` 是 `$TEAM_ROOT/bootstrap/claude-rd.settings.json`，有 `$TEAM_ROOT/.local/claude-rd.settings.json` 時改用兩者合併的檔案，見下方「安全邊界」）
   - **`agy`**：`TEAM_AGY_POLICY=rd TEAM_AGENT_CWD="$PWD" … agy --model <模型> --effort <effort> --mode auto --add-dir $TEAM_STATE -i "<prompt>"`（啟動前先檢查 `$AGY_HOOKS_FILE` 已註冊 `bootstrap/agy-gate.py` 與 `agy models` 清單）
 - 所有開發 agent 放在本 session 的單一 `agents` window（一角色一 pane，pane 選項 `@role=<agent>`、`@engine=<engine>`，框線上方顯示 `#{@role} · #{@engine}`），依 `TEAM_LAYOUT` 排列；若同角色正在其他工作線執行，會被專案鎖拒絕。session 不存在時直接以第一個 agent 建立（不會留下空的預設 window）；第一次派工若 `$LOGS/watch.offset` 尚未建立，會先記下派工前的 `EVENTS.log` 位置，避免開 watch 前的事件漏接。
 - `claude` 啟動時若跳出 `Adding a new directory` 提示，`bin/spawn-agent` 會自動送 `Down` → 確認 `❯` 指在 `Yes` → `Enter`（最多重試 3 次）。

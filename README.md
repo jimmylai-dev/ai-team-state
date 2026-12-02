@@ -75,15 +75,15 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/lint` | 檢查 `bin/` 腳本的語法，以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」（要寫成 `${var}`）；改過 `bin/` 後跑一次 |
 | `bin/new-role <proj> <dir>` | 從範本建立專案 role 與驗證腳本範本 |
 | `bin/new-task <proj> <dir> <slug>` | 建立任務書並記錄派工基準（分支、base commit、既有改動）；設 `TEAM_WS` 時自動填入 `<proj>-rd@<ws>` |
-| `bin/spawn-agent <proj> <dir> <engine> <model> <effort> <slug>` | 在 `agents` window（一角色一 pane，支援 `codex`／`claude`／`agy`）開／重開開發 agent，帶入 `_rd-common.md`、專案 role 與任務書，含專案鎖（最多等 90 秒並以結束碼 0/3/4/5/6 回報狀態） |
+| `bin/spawn-agent <proj> <dir> <engine> <model> <effort> <slug>` | 在 `agents` window（一角色一 pane，支援 `codex`／`claude`／`claude-<帳號>`／`agy`）開／重開開發 agent，帶入 `_rd-common.md`、專案 role 與任務書，含專案鎖（最多等 90 秒並以結束碼 0/3/4/5/6 回報狀態） |
 | `bin/send <agent> <msg>` | 送訊息並確認送出（依引擎判別工作中與核准字樣；支援 `@role` pane 與舊式 window；核准／信任／退出時拒送並印畫面；補 Enter 前確認輸入框內容） |
 | `bin/peek <agent> [n]` | 看畫面並附引擎與前景程式標題列（支援 `@role` pane 與舊式 window） |
 | `bin/wait-pane <agent> <regex> [秒]` | 等畫面出現字樣 |
 | `bin/watch [秒]` | 背景監看：DONE/BLOCKED（依 `TEAM_WS` 分線，附期間 START）、各引擎核准畫面（`APPROVAL <agent>（<engine>）`）、信任提示、引擎退出、連續閒置（`WATCH_IDLE`，預設 600 秒）、逾時（附引擎與工作中／閒置）；支援 `WATCH_IGNORE` |
 | `bin/verify <proj> <slug>` | lead 在交件工作區的乾淨複本重跑編譯與測試（`verify/<proj>.sh`），寫報告並代寫事件（有 `TEAM_WS` 寫 `verify@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/verify <proj> --approve` | 讀過驗證腳本後登記其 hash；腳本被改過就拒跑 |
-| `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
-| `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
+| `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`／`claude-<帳號>`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
+| `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`／`claude-<帳號>`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋（依 `TEAM_WS` 分線）；結案前必跑 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bin/wsl <腳本> [參數…]` | Windows（Git Bash）的 lead 經 WSL 呼叫上面任一腳本，參數原樣傳遞；`TEAM_ENV` 可寫 Windows 路徑，`TEAM_WS` 等變數經 `WSLENV` 帶進去（AGENT.md §0「Windows（WSL）」） |

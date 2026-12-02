@@ -67,6 +67,9 @@ CODEX_BIN="${CODEX_BIN:-codex}"
 CLAUDE_BIN="${CLAUDE_BIN:-claude}"
 AGY_BIN="${AGY_BIN:-agy}"
 AGY_HOOKS_FILE="${AGY_HOOKS_FILE:-$HOME/.gemini/config/hooks.json}"
+# claude 帳號（見 claude_config_dir）：CLAUDE_ACCOUNT_FILE 的內容優先，其次 CLAUDE_ACCOUNT；都空就用 claude 自己的預設設定目錄
+CLAUDE_ACCOUNT="${CLAUDE_ACCOUNT:-}"
+CLAUDE_ACCOUNT_FILE="${CLAUDE_ACCOUNT_FILE:-}"
 DEFAULT_TRUST_PATTERN="Trust this folder|Is this a project you created or one you trust|Do you trust the contents of this project"
 TRUST_PATTERN="${TRUST_PATTERN:-$DEFAULT_TRUST_PATTERN}"
 AGY_FALLBACK_PATTERN='conflicts with --effort|is not supported for model'
@@ -252,6 +255,39 @@ check_effort() {
       ;;
     *) die "引擎只能是 codex、claude 或 agy：$engine" ;;
   esac
+}
+
+# ---- claude 帳號 ----
+# 引擎參數可以寫 claude-<帳號>，用 $HOME/.claude-<帳號> 當 CLAUDE_CONFIG_DIR（每個帳號各自登入、額度分開）。
+# 只寫 claude 時，帳號依序取 CLAUDE_ACCOUNT_FILE 的內容、CLAUDE_ACCOUNT；都空就不指定（用 claude 的預設設定目錄）。
+
+# is_claude_engine <引擎參數>：claude 或 claude-<帳號>
+is_claude_engine() { case "$1" in claude|claude-?*) return 0 ;; *) return 1 ;; esac; }
+
+# claude_account <引擎參數>：印出帳號（可能是空字串）
+claude_account() {
+  local a=""
+  case "$1" in
+    claude-?*) a="${1#claude-}" ;;
+    claude)
+      if [ -n "$CLAUDE_ACCOUNT_FILE" ] && [ -r "$CLAUDE_ACCOUNT_FILE" ]; then
+        a="$(tr -d '[:space:]' < "$CLAUDE_ACCOUNT_FILE")"
+      fi
+      a="${a:-$CLAUDE_ACCOUNT}"
+      ;;
+  esac
+  printf '%s\n' "$a"
+}
+
+# claude_config_dir <帳號>：印出該帳號的設定目錄；帳號空字串就印空字串。目錄不存在就 die。
+claude_config_dir() {
+  [ -n "$1" ] || { echo ""; return 0; }
+  case "$1" in
+    -*|*[!a-z0-9-]*) die "claude 帳號只能含小寫英數與 -：$1" ;;
+  esac
+  local d="$HOME/.claude-$1"
+  [ -d "$d" ] || die "claude 帳號 $1 的設定目錄不存在：${d}（請使用者先執行 CLAUDE_CONFIG_DIR=$d $CLAUDE_BIN 登入）"
+  printf '%s\n' "$d"
 }
 
 # render <範本> <目的地> [KEY=VALUE ...]：替換 {{KEY}}，目的地已存在就拒絕（不覆蓋）
