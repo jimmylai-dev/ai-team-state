@@ -69,7 +69,7 @@ lead 在 Windows（Claude Code 跑在 PowerShell／Git Bash），tmux 與引擎 
 
 ### 開新 lead window（派工前先問）
 
-定好工作線 `<ws>`、派工之前，先問使用者：「要不要在你的 tmux session 開一個新 window `lead-<ws>` 當這條線的 lead？」（使用者 2026-11-29 要求，與 `/team` 的做法一致）。以下情況不用問：
+定好工作線 `<ws>`、派工之前，先問使用者：「要不要在你的 tmux session 開一個新 window `lead-<ws>` 當這條線的 lead？」（使用者 2026-11-29 要求）。以下情況不用問：
 
 - 目前所在的 tmux window 名稱是 `lead-*`；
 - 環境變數 `AI_TEAM_SPAWNED_LEAD=1`（你就是 `bin/spawn-lead` 開出來的 lead）。
@@ -127,7 +127,7 @@ TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字>
 
 - 會**誤導後人或讓對外行為不準確**的（例：註解寫錯理由、錯誤訊息用詞不一致、測試強度不足以保護關鍵邏輯）→ 非邏輯問題直接退回修掉，再 commit。
 - 純風格、不影響正確性與維護的 → 記進 handoff，不另開一輪。
-- 只改註解文字與測試強度、邏輯不動的修正，也要由原 `*-rd` 更新 handoff、重新 DONE，再跑 `bin/verify` 與下一輪 `bin/review`：`bin/fingerprint` 要求目前工作區與 DONE、verify、review 的 fp 相同才能結案（§2.6 第 3 點）。
+- 只改註解文字與測試強度、邏輯不動的修正，也要由原 `*-rd` 更新 handoff、重新 DONE，再跑 `bin/verify` 與下一輪 `bin/review`：`bin/fingerprint` 要求目前工作區與 DONE、verify、review 的 fp 相同才能結案（§2.6 第 3 點；專案無法自動驗證時沒有 verify，見該處）。
 - 若 Minor 的成因是 lead 的任務書寫錯，先更正任務書，再派工修，並在任務書裡寫明正確理由，避免 reviewer 照舊說法審。
 
 命名：`<slug>` 用任務簡稱（kebab-case，如 `login-timeout`），**不含專案前綴**，全程沿用。跨專案時各專案用同一個 slug 沒關係，所有檔名與事件都帶 `<proj>`。
@@ -138,7 +138,7 @@ TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字>
 
 ### 2.1 選引擎＋模型＋effort
 
-**啟動開發 agent（`bin/spawn-agent`）前先決定「引擎＋模型＋effort」，三者皆不可省略**；啟動唯讀角色（`bin/review`、`bin/logic`）前決定 codex 的「模型＋effort」，兩者不可省略。省略 effort 會落到引擎預設，使用者不知道實際用了什麼，因此**不設 `DEFAULT_EFFORT`**，每次都由使用者指定。
+**啟動開發 agent（`bin/spawn-agent`）與唯讀角色（`bin/review`、`bin/logic`）前，都要決定「引擎＋模型＋effort」，三者皆不可省略**。省略 effort 會落到引擎預設，使用者不知道實際用了什麼，因此**不設 `DEFAULT_EFFORT`**，每次都由使用者指定。
 
 - **引擎範圍**：
   - 開發 agent（`<proj>-rd`）：支援 **`codex`**、**`claude`**、**`agy`**（Antigravity CLI），同一 `agents` window 內可混合並存。
@@ -148,7 +148,7 @@ TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字>
   - `codex`：模型看 `~/.codex/config.toml` 的預設模型與使用者之前指定過的（`team.env` 的 `DEFAULT_MODEL` 有值代表使用者已同意沿用，換模型才問）；effort 為 `model_reasoning_effort`（非空且僅含 `[A-Za-z0-9_-]`，常見如 `low`／`medium`／`high`）。
   - `claude`：模型用 CLI 別名 `opus`、`sonnet` 與使用者之前指定過的；effort 僅允許 `low`／`medium`／`high`／`xhigh`／`max`。
   - `agy`：先跑 `agy models` 查可用清單。清單名稱含 effort 後綴（如 `gemini-4-neon-high`），**傳給 `bin/spawn-agent` 時模型要去掉 effort 後綴**（模型 `gemini-4-neon` ＋ effort `high`）；effort 僅允許 `low`／`medium`／`high`／`xhigh`／`max`，`bin/spawn-agent` 啟動前會對照 `agy models` 驗證組合。
-- effort 一律用 AskUserQuestion 問使用者。一次派多個 agent 時問「全部同一個」或「逐個指定」；`review-rd`、`logic-rd` 可與開發 agent 使用不同模型與 effort。
+- effort 一律問使用者（Claude Code 用 AskUserQuestion；其他引擎在對話中列出選項，等使用者回覆）。一次派多個 agent 時問「全部同一個」或「逐個指定」；`review-rd`、`logic-rd` 可與開發 agent 使用不同模型與 effort。
 - 同一任務進行中（含退回修正）不換引擎、模型或 effort；要換須先得到使用者同意。
 - 任務書的「引擎」、「模型」與「effort」欄填實際選用的值；回報時（§4）一併註明。
 
@@ -181,7 +181,7 @@ bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模
 | 結束碼 | stdout 第一行 | 意思 | lead 下一步 |
 |---|---|---|---|
 | `0` | `STARTED <agent>` | 已開工（工作中）；讀完任務書會寫 `START` | 背景開 `bin/watch`（3.1） |
-| `3` | `NEED_USER_TRUST <agent>` | 停在信任提示（選了會永久儲存且可自動執行程式碼） | **這是使用者的安全決定，lead 不可代選**：先用 AskUserQuestion 問，同意後查 pane id（`tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine}'`，有 `TMUX_SOCKET` 需加 `-L`，有工作線 session 為 `${TMUX_SESSION}-<ws>`）再操作。**各引擎預設游標不同**：`claude` 預設在 `No`（需 `Down` → `bin/peek` 確認 `❯` 指在 `Yes` → `Enter`）；**`agy` 與 `codex` 預設在 `Yes`**（同意時 `bin/peek` 確認後 `Enter`，不同意須先移到 `No`，絕不可盲送 `Enter`）。本腳本未送任何按鍵。`claude` 同意信任後通常會接著出現 `Adding a new directory`（`--add-dir $TEAM_STATE`，只對本 session 有效）：照 `bin/spawn-agent` 平常的自動處理方式，`Down` → `bin/peek` 確認 `❯` 指在 `Yes, add it` 且路徑是 `$TEAM_STATE` → `Enter`，再背景開 `bin/watch` |
+| `3` | `NEED_USER_TRUST <agent>` | 停在信任提示（選了會永久儲存且可自動執行程式碼） | **這是使用者的安全決定，lead 不可代選**：先問使用者，同意後查 pane id（`tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine}'`，有 `TMUX_SOCKET` 需加 `-L`，有工作線 session 為 `${TMUX_SESSION}-<ws>`）再操作。**各引擎預設游標不同**：`claude` 預設在 `No`（需 `Down` → `bin/peek` 確認 `❯` 指在 `Yes` → `Enter`）；**`agy` 與 `codex` 預設在 `Yes`**（同意時 `bin/peek` 確認後 `Enter`，不同意須先移到 `No`，絕不可盲送 `Enter`）。本腳本未送任何按鍵。`claude` 同意信任後通常會接著出現 `Adding a new directory`（`--add-dir $TEAM_STATE`，只對本 session 有效）：照 `bin/spawn-agent` 平常的自動處理方式，`Down` → `bin/peek` 確認 `❯` 指在 `Yes, add it` 且路徑是 `$TEAM_STATE` → `Enter`，再背景開 `bin/watch` |
 | `4` | `APPROVAL <agent>` | 停在核准畫面 | 依 3.2 與 [docs/manual-approval.md](./docs/manual-approval.md) 逐次判斷處理 |
 | `5` | `EXITED <agent>` | 15 秒內引擎沒起來（前景仍是 shell），或起來後又退出 | `bin/peek <agent>` 看畫面原因（參數、登入、沙箱、信任提示被當 Esc 等）→ 修正後重開 |
 | `6` | `TIMEOUT <agent>`、`IGNORED_ADD_DIR <agent>` 或 `AGY_FALLBACK <agent>` | 90 秒逾時未確認開工；`codex` 印出 `Ignoring --add-dir`；或 `agy` 未使用指定模型／effort 而改用其他模型 | `bin/peek <agent>` 判斷；`Ignoring --add-dir` 須查明再重開；`AGY_FALLBACK` 時 `agy` 已開始工作，先 `bin/send <agent> '/exit'` 停掉、查明再重開 |
@@ -242,11 +242,13 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 ```
 
 - 以唯讀方式執行（引擎見 §2.1，`REVIEW_ENGINE=claude` 改用 claude），不會有核准畫面，不必盯。每次審查都是新實例（獨立性較好）；第 2 輪起會先讀前幾輪報告，並 append 到同一份 review 檔。
-- 結束時腳本代寫 `DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …`；codex 失敗則寫 `BLOCKED`，log 存在 `$LOGS/`（`.logs/` 或 `.logs/ws/<ws>/`）。
+- 結束時腳本代寫 `DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …`；引擎失敗或沒有輸出則寫 `BLOCKED`，log 存在 `$LOGS/`（`.logs/` 或 `.logs/ws/<ws>/`）。
 - `RESULT` 為 `UNKNOWN` 時，lead 自己讀報告判斷，不要直接當 PASS。
 - 有同一 fp 的 verify 結果時，`bin/review` 會把它交給 review-rd 當依據；沒有時 review-rd 會把編譯與測試列為「未能審查」。
 
 **3. 結案前**：`bin/fingerprint <proj> <slug>`（有工作線時帶 `TEAM_WS=<ws>`）必須印 `OK`（目前工作區 = 最後一次 DONE = verify = review 的 fp）。`MISMATCH` 就不能結案：查出是誰改了工作區，重新走 DONE → verify → review。
+
+專案無法自動驗證（`verify/<proj>.sh` 保留 `exit 2`，並在 PROJECTS.md 註明）時，沒有 verify 結果是預期的：`bin/fingerprint` 只核對 DONE 與 review 的 fp。結案回報要明講「未經 lead 重跑編譯與測試」，並列出要使用者自己驗的部分；**不可把缺少 verify 寫成「驗證通過」**。專案可以自動驗證、只是這次漏跑 `bin/verify` 時不適用本段，要先補跑。
 
 ### 2.7 上下文管理（任務間重開）
 

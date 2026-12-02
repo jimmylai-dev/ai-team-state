@@ -68,4 +68,4 @@
 
 - 例：建議 role「專案硬規範」新增：所有 DAO 查詢必須帶 `tenant_id`（本輪 Blocker 1 的成因）
 
-RESULT: FAIL 1 Blocker 0 Major 2 Minor
+RESULT: PASS|FAIL <N> Blocker <M> Major <K> Minor
