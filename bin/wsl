@@ -40,7 +40,14 @@ to_wsl() {
 root_wsl="$(to_wsl "$(cd "$here/.." && pwd)")"
 if [ -n "${TEAM_ENV:-}" ]; then TEAM_ENV="$(to_wsl "$TEAM_ENV")"; fi
 
-wslenv="${WSLENV:-}"
+# Windows 端的 CLAUDE_CONFIG_DIR（lead 自己的 claude 設定，C:/... 路徑）若在 WSLENV 裡，會帶進 WSL 的 tmux server，
+# 讓每個 claude agent 拿到不存在的設定目錄；帳號改由 env 檔的 CLAUDE_ACCOUNT 等決定，所以先拿掉。
+wslenv=""
+old_ifs="$IFS"; IFS=':'
+for item in ${WSLENV:-}; do
+  case "$item" in CLAUDE_CONFIG_DIR|CLAUDE_CONFIG_DIR/*|'') ;; *) wslenv="${wslenv:+$wslenv:}$item" ;; esac
+done
+IFS="$old_ifs"
 for v in TEAM_ENV TEAM_WS TEAM_LAYOUT REVIEW_ENGINE LOGIC_ENGINE LEAD_SESSION WATCH_IGNORE WATCH_IDLE AI_TEAM_SPAWNED_LEAD; do
   if [ -n "${!v:-}" ]; then
     export "${v?}"
