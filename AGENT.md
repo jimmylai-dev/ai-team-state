@@ -17,7 +17,7 @@
 | `TEAM_ROOT`（本資料夾） | 流程文件、[GLOSSARY.md](./GLOSSARY.md)、`docs/`、`templates/`、`roles/_rd-common.md`、`roles/review-rd.md`、`roles/logic-rd.md`、`bootstrap/`（`claude-rd.settings.json`、`agy-gate.py`、`install-agy-hook.sh`）、`bin/` 腳本、`team.env.example` | 進版控 |
 | `TEAM_STATE`（`team.env` 指定） | `PROJECTS.md`、`roles/<proj>-rd.md`、`tasks/`、`handoff/`、`EVENTS.log`、`.logs/` | **不進版控** |
 
-設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`AGENT_READ_DIRS`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
+設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`AGENT_READ_DIRS`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`CODEX_LEAD_SANDBOX`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
 要跑另一個 team：另一份 env 檔，執行腳本前設 `TEAM_ENV=<路徑>`。同一個 team 內同時跑多個任務：用工作線 `TEAM_WS=<ws>`（見下方「工作線」）。
 
 **所有 tmux／引擎操作都用 `bin/` 腳本**，不要手打 tmux 指令（容易漏參數）。腳本會自己讀 team.env。
@@ -84,7 +84,7 @@ TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字>
 ```
 
 - 開在使用者自己的 tmux（預設 server，不是 `TMUX_SOCKET`），預設是目前 lead 所在的 session，window 以背景方式開，不會切走使用者的畫面。
-- issue 與工作線寫進 `$LOGS/lead.prompt`，新 lead 啟動時帶 `TEAM_WS=<ws>` 與 `AI_TEAM_SPAWNED_LEAD=1`。`claude` 由 `/ai-team` skill 進入流程；`codex`／`agy` 由初始 prompt 指示讀框架文件，並沿用使用者自己的預設模型與權限設定。
+- issue 與工作線寫進 `$LOGS/lead.prompt`，新 lead 啟動時帶 `TEAM_WS=<ws>` 與 `AI_TEAM_SPAWNED_LEAD=1`。`claude` 由 `/ai-team` skill 進入流程；`codex`／`agy` 由初始 prompt 指示讀框架文件，並沿用使用者自己的預設模型與權限設定。env 檔的 `CODEX_LEAD_SANDBOX` 有值時，`codex` lead 改用 `-s <值>` 啟動（例：WSL 的 workspace-write 沙箱會擋掉 tmux 連線，團隊可決定讓 lead 用 `danger-full-access`）；沒有沙箱擋時，§3.3「git 操作要先問」與破壞性操作的規則全靠 lead 自己守。
 - 同一個 session 已有 `lead-<ws>` window 時腳本會拒絕：代表已有 lead 在跑這條線，先問使用者。
 - 印出 `LEAD_STARTED <session>:lead-<ws>` 後，把 window 名稱告訴使用者，**你就停手**：不再派工、不開 `bin/watch`、不再操作這條工作線。同一條工作線同時只能有一個 lead。
 

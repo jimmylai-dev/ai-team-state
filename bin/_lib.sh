@@ -58,6 +58,7 @@ AGENTS_WIN="agents"
 TEAM_LAYOUT="${TEAM_LAYOUT:-even-vertical}"
 DEFAULT_MODEL="${DEFAULT_MODEL:-}"
 CODEX_APPROVAL="${CODEX_APPROVAL:-on-request}"
+CODEX_LEAD_SANDBOX="${CODEX_LEAD_SANDBOX:-}"
 # 預設值不能直接寫在 ${:-} 裡：bash 3.2 會把其中的 ' 當成引號
 DEFAULT_APPROVAL_PATTERN="Would you like to|Yes, proceed|don't ask again|Allow command"
 APPROVAL_PATTERN="${APPROVAL_PATTERN:-$DEFAULT_APPROVAL_PATTERN}"

@@ -8,6 +8,7 @@
 # - 同一個 session 已有 lead-<ws> window 就拒絕（代表已有 lead 在跑這條線）。
 # - issue 與工作線寫進 $LOGS/lead.prompt；新 lead 啟動時帶 TEAM_WS=<ws> 與 AI_TEAM_SPAWNED_LEAD=1，不會再問要不要開新 window。
 # - claude 用 /ai-team skill 進入流程；codex／agy 沒有 skill，改在初始 prompt 指示讀框架文件。引擎用使用者自己的預設設定與模型。
+# - codex：env 檔的 CODEX_LEAD_SANDBOX 有值時加 -s <值>（read-only／workspace-write／danger-full-access）。
 # - window 以 -d 開在背景，不會切走使用者目前的畫面；引擎結束後 window 留在 shell。
 # - 成功時 stdout 第一行印 LEAD_STARTED <session>:lead-<ws>。
 
@@ -25,6 +26,10 @@ case "$engine" in
   *) die "引擎只能是 claude、codex 或 agy：$engine" ;;
 esac
 command -v "$engine_bin" >/dev/null || die "找不到 ${engine} 執行檔：$engine_bin"
+case "$CODEX_LEAD_SANDBOX" in
+  ""|read-only|workspace-write|danger-full-access) ;;
+  *) die "CODEX_LEAD_SANDBOX 只能是 read-only、workspace-write、danger-full-access 或留空：$CODEX_LEAD_SANDBOX" ;;
+esac
 
 # 使用者自己的 tmux：刻意繞過 _lib.sh 的 tmux()（它會加 -L TMUX_SOCKET）
 utmux() { command tmux "$@"; }
@@ -68,7 +73,12 @@ launcher="$LOGS/lead-launch.sh"
   printf 'export TEAM_WS=%q TEAM_ENV=%q AI_TEAM_SPAWNED_LEAD=1\n' "$TEAM_WS" "$TEAM_ENV"
   case "$engine" in
     claude) printf '%q %q\n' "$engine_bin" "$first" ;;
-    codex)  printf '%q --no-alt-screen %q\n' "$engine_bin" "$first" ;;
+    codex)
+      if [ -n "$CODEX_LEAD_SANDBOX" ]; then
+        printf '%q -s %q --no-alt-screen %q\n' "$engine_bin" "$CODEX_LEAD_SANDBOX" "$first"
+      else
+        printf '%q --no-alt-screen %q\n' "$engine_bin" "$first"
+      fi ;;
     agy)    printf '%q -i %q\n' "$engine_bin" "$first" ;;
   esac
   echo 'exec "${SHELL:-/bin/zsh}" -l'
