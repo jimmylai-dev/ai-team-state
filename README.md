@@ -33,6 +33,8 @@ bin/new-role <proj> <專案目錄名>     # 每個專案一次，填寫其「專
 bash bootstrap/install-agy-hook.sh
 ```
 
+Windows：tmux 與引擎 CLI 裝在 WSL，上面的指令在 WSL 裡跑；之後 lead 從 Git Bash 用 `bin/wsl <腳本> …` 呼叫（AGENT.md §0「Windows（WSL）」）。
+
 之後依 AGENT.md §0 開工。
 
 ## 升級與遷移（`roles/_rd-common.md`）
@@ -84,6 +86,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋（依 `TEAM_WS` 分線）；結案前必跑 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
+| `bin/wsl <腳本> [參數…]` | Windows（Git Bash）的 lead 經 WSL 呼叫上面任一腳本，參數原樣傳遞；`TEAM_ENV` 可寫 Windows 路徑，`TEAM_WS` 等變數經 `WSLENV` 帶進去（AGENT.md §0「Windows（WSL）」） |
 | `bootstrap/install-agy-hook.sh` | 冪等註冊 `bootstrap/agy-gate.py` 為全域 agy PreToolUse hook（key `"ai-team-state-gate"`，只在 `TEAM_AGY_POLICY=rd` 時介入） |
 
 ## 公開 repo 的防外洩檢查

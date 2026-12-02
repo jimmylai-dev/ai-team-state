@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# bin/wsl — Windows（Git Bash）的 lead 經 WSL 呼叫 bin/ 腳本，參數原樣傳遞
+#
+#   bin/wsl <腳本名> [參數...]
+#   TEAM_ENV=<env 檔> TEAM_WS=<ws> bin/wsl spawn-agent <proj> <專案目錄名> claude opus high <slug>
+#
+# - 環境：tmux 與引擎 CLI 裝在 WSL 裡；框架、TEAM_STATE、專案放在 Windows 磁碟（WSL 看到的是 /mnt/<槽>/...）。
+# - env 檔在 WSL 裡讀，裡面的路徑一律寫 WSL 路徑（/mnt/c/...、$HOME/...）。
+# - TEAM_ENV 可以寫 Windows 路徑（C:/...、C:\...）或 Git Bash 路徑（/c/...），本腳本會換成 /mnt/c/... 再傳進去；
+#   其他寫法（/mnt/...、/home/...）原樣傳。
+# - 經 WSLENV 傳進 WSL 的變數：TEAM_ENV TEAM_WS TEAM_LAYOUT REVIEW_ENGINE LOGIC_ENGINE LEAD_SESSION
+#   WATCH_IGNORE WATCH_IDLE AI_TEAM_SPAWNED_LEAD（有值才傳）。
+# - AI_TEAM_WSL_DISTRO：指定 WSL 發行版；不設就用 wsl 的預設發行版。
+# - 用 wsl.exe -e（不經 shell）：參數裡的引號、空白、$、反引號都不會被重新解析。
+# - MSYS_NO_PATHCONV=1：避免 Git Bash 把 /mnt/c/... 這類參數改寫成 C:/Program Files/Git/mnt/c/...
+# - 輸出裡的 \0 一併濾掉（wsl.exe 自己的訊息是 UTF-16）；結束碼就是腳本本身的結束碼，stdout／stderr 分開保留。
+# 已經在 WSL 裡就直接執行 bin/<腳本>，不需要本檔。
+
+set -euo pipefail
+[ $# -ge 1 ] || { echo "用法：bin/wsl <腳本名> [參數...]" >&2; exit 1; }
+script="$1"; shift
+case "$script" in
+  ''|*/*|_*|wsl) echo "錯誤：只接受 bin/ 下的腳本名：$script" >&2; exit 1 ;;
+esac
+here="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$here/$script" ] || { echo "錯誤：bin/ 下沒有 $script" >&2; exit 1; }
+command -v wsl.exe >/dev/null || { echo "錯誤：找不到 wsl.exe（本腳本給 Windows 的 Git Bash 用）" >&2; exit 1; }
+
+# Windows／Git Bash 路徑 → WSL 路徑：C:/x、C:\x、/c/x → /mnt/c/x；其他原樣
+to_wsl() {
+  local p="${1//\\//}" drive
+  case "$p" in
+    [A-Za-z]:/*|[A-Za-z]:) drive="${p%%:*}"; p="${p#?:}" ;;
+    /[A-Za-z]/*|/[A-Za-z]) drive="${p:1:1}"; p="${p:2}" ;;
+    *) printf '%s' "$p"; return ;;
+  esac
+  printf '/mnt/%s%s' "$(printf '%s' "$drive" | tr 'A-Z' 'a-z')" "$p"
+}
+
+root_wsl="$(to_wsl "$(cd "$here/.." && pwd)")"
+if [ -n "${TEAM_ENV:-}" ]; then TEAM_ENV="$(to_wsl "$TEAM_ENV")"; fi
+
+wslenv="${WSLENV:-}"
+for v in TEAM_ENV TEAM_WS TEAM_LAYOUT REVIEW_ENGINE LOGIC_ENGINE LEAD_SESSION WATCH_IGNORE WATCH_IDLE AI_TEAM_SPAWNED_LEAD; do
+  if [ -n "${!v:-}" ]; then
+    export "${v?}"
+    wslenv="${wslenv:+$wslenv:}$v/u"
+  fi
+done
+export WSLENV="$wslenv"
+
+distro=()
+if [ -n "${AI_TEAM_WSL_DISTRO:-}" ]; then distro=(-d "$AI_TEAM_WSL_DISTRO"); fi
+
+set +e
+MSYS_NO_PATHCONV=1 wsl.exe ${distro[@]+"${distro[@]}"} -e bash "$root_wsl/bin/$script" "$@" \
+  2> >(tr -d '\0' >&2) | tr -d '\0'
+exit "${PIPESTATUS[0]}"

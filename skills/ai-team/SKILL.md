@@ -21,6 +21,8 @@ cd -P "<本 skill 的 base directory>" && dirname "$(dirname "$(pwd)")"
 
 輸出就是 `TEAM_ROOT`。之後每個 Bash 呼叫都用這個**絕對路徑**呼叫腳本（`<TEAM_ROOT>/bin/...`），因為 shell 變數不會跨呼叫保留，而目前目錄可能不是框架。
 
+Windows（lead 不在 WSL 裡）：之後所有 `<TEAM_ROOT>/bin/<腳本> …` 都改成 `<TEAM_ROOT>/bin/wsl <腳本> …`，其餘照 `AGENT.md` §0「Windows（WSL）」。
+
 完成條件：`<TEAM_ROOT>/AGENT.md` 存在。
 
 ## 2. 載入框架

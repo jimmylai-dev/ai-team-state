@@ -34,6 +34,17 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 5. `tmux ls` 看現有工作線 session（有 `TMUX_SOCKET` 需加 `-L`），並用 `tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine} #{pane_current_command}'` 看本 session 現有 agent（有工作線時 session 為 `${TMUX_SESSION}-<ws>`）；`tail -30 $TEAM_STATE/EVENTS.log` 與 `tasks/` 下各任務書的「狀態」看上次進度。
 6. **向使用者確認本次 issue／工作線名稱（若開工作線）／涉及專案**。定好工作線、派工之前，依下方「開新 lead window」先問要不要另開一個 lead。**分支由 lead 或使用者在派工前切好**（agent 不准 checkout）；要 lead 切分支屬 git 操作，先問。
 
+### Windows（WSL）
+
+lead 在 Windows（Claude Code 跑在 PowerShell／Git Bash），tmux 與引擎 CLI 裝在 WSL 時：
+
+- 本檔所有 `bin/<腳本> …` 一律改成 `bin/wsl <腳本> …`，前綴的 `TEAM_ENV=`、`TEAM_WS=`、`REVIEW_ENGINE=` 等照帶（`TEAM_ENV` 可寫 Windows 路徑，`bin/wsl` 會轉成 `/mnt/c/...`）。背景執行的 `watch`、`verify`、`review`、`logic` 也一樣。已經在 WSL 裡就直接跑 `bin/<腳本>`。
+- 框架、`TEAM_STATE`、專案都放在 Windows 磁碟。env 檔在 WSL 裡讀，路徑一律寫 WSL 路徑（`/mnt/c/...`）；`CODEX_BIN`／`CLAUDE_BIN`／`AGY_BIN` 寫 WSL 裡的絕對路徑（`bin/wsl` 不是登入 shell，PATH 沒有 `~/.local/bin`，還可能找到 Windows 版的執行檔）。
+- lead 自己讀寫 `TEAM_STATE` 的檔案時，把 `/mnt/c/...` 換成 `C:/...`。
+- 本檔直接寫 tmux 指令的地方（開工順序第 5 步、信任提示查 pane id），在 Git Bash 改成 `MSYS_NO_PATHCONV=1 wsl.exe -e tmux …`（有 `TMUX_SOCKET` 一樣要帶 `-L`）。
+- lead 不在 WSL 的 tmux 裡：`bin/spawn-lead` 要給 `LEAD_SESSION=<session>`（問使用者）。
+- 專案在 `/mnt/c` 時，WSL 與 Windows 的 git 對 CRLF／檔案權限判定不同，可能看起來整個專案都被改了。**先停手回報**，不要用 `git add`／`checkout`／`autocrlf` 去修；任務書裡要 agent 跑的 git 指令一律限定檔案路徑（不限路徑在 `/mnt/c` 會掃很久）。團隊特有的做法寫在 `LEAD.md`。
+
 ### 工作線（同時跑多個任務）
 
 每個 lead 可負責一條**工作線**，用 `TEAM_WS=<ws>` 區分（`<ws>` 用主任務簡稱，必須以小寫英數開頭、只能含小寫英數與 `-`，如 `login-timeout`）。多條工作線可在同一個 `TEAM_STATE` 下並行、互不干擾。

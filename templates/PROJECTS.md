@@ -6,7 +6,7 @@
 
 ## 環境
 
-執行環境：macOS，直接使用 tmux（3.2 以上）與要用到的引擎 CLI（`codex`／`claude`／`agy`；`bin/review` 與 `bin/logic` 需 `codex`）。
+執行環境：`<macOS／Linux／Windows（WSL）>`。tmux（3.2 以上）與要用到的引擎 CLI（`codex`／`claude`／`agy`；`bin/review` 與 `bin/logic` 用 `codex` 或 `claude`）裝在執行 `bin/` 腳本的那一邊；Windows 的 lead 用 `bin/wsl` 呼叫腳本（AGENT.md §0「Windows（WSL）」）。
 
 ## 專案與 agent 對照
 
