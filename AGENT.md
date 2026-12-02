@@ -17,7 +17,7 @@
 | `TEAM_ROOT`（本資料夾） | 流程文件、[GLOSSARY.md](./GLOSSARY.md)、`docs/`、`templates/`、`roles/_rd-common.md`、`roles/review-rd.md`、`roles/logic-rd.md`、`bootstrap/`（`claude-rd.settings.json`、`agy-gate.py`、`install-agy-hook.sh`）、`bin/` 腳本、`team.env.example` | 進版控 |
 | `TEAM_STATE`（`team.env` 指定） | `PROJECTS.md`、`roles/<proj>-rd.md`、`tasks/`、`handoff/`、`EVENTS.log`、`.logs/` | **不進版控** |
 
-設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
+設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`AGENT_READ_DIRS`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
 要跑另一個 team：另一份 env 檔，執行腳本前設 `TEAM_ENV=<路徑>`。同一個 team 內同時跑多個任務：用工作線 `TEAM_WS=<ws>`（見下方「工作線」）。
 
 **所有 tmux／引擎操作都用 `bin/` 腳本**，不要手打 tmux 指令（容易漏參數）。腳本會自己讀 team.env。
@@ -172,7 +172,7 @@ bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模
 - 初始 prompt 直接帶「讀 `$TEAM_ROOT/roles/_rd-common.md` 與 `$TEAM_STATE/roles/<proj>-rd.md` → 讀任務書」（有 `TEAM_WS` 時一併要求事件 agent 欄填 `<proj>-rd@<ws>`），不必再另外 send-keys（啟動前會檢查兩份 role、任務書與對應引擎執行檔存在）。
 - 透過內部啟動器 `bin/_launch` 以 `exec` 啟動引擎（確保 pane 前景程式為引擎本身，`pane_is_shell` 才能正確判別退出）：
   - **`codex`**：`codex -m <模型> -c model_reasoning_effort="<effort>" -s workspace-write -a $CODEX_APPROVAL --add-dir $TEAM_STATE --no-alt-screen "<prompt>"`
-  - **`claude`**：`claude "<prompt>" --model <模型> --effort <effort> --permission-mode auto --settings <settings> --add-dir $TEAM_STATE`（`prompt` 放第一個位置參數以免被 `--add-dir` 吃掉；有指定帳號時前面加 `CLAUDE_CONFIG_DIR=$HOME/.claude-<帳號>`；`<settings>` 是 `$TEAM_ROOT/bootstrap/claude-rd.settings.json`，有 `$TEAM_ROOT/.local/claude-rd.settings.json` 時改用兩者合併的檔案，見下方「安全邊界」）
+  - **`claude`**：`claude "<prompt>" --model <模型> --effort <effort> --permission-mode auto --settings <settings> --add-dir $TEAM_STATE`（`prompt` 放第一個位置參數以免被 `--add-dir` 吃掉；有指定帳號時前面加 `CLAUDE_CONFIG_DIR=$HOME/.claude-<帳號>`；`<settings>` 是 `$TEAM_ROOT/bootstrap/claude-rd.settings.json`，有 `$TEAM_ROOT/.local/claude-rd.settings.json` 時改用兩者合併的檔案，見下方「安全邊界」；env 檔有 `AGENT_READ_DIRS` 時，每個目錄再加一個 `--add-dir`）
   - **`agy`**：`TEAM_AGY_POLICY=rd TEAM_AGENT_CWD="$PWD" … agy --model <模型> --effort <effort> --mode auto --add-dir $TEAM_STATE -i "<prompt>"`（啟動前先檢查 `$AGY_HOOKS_FILE` 已註冊 `bootstrap/agy-gate.py` 與 `agy models` 清單）
 - 所有開發 agent 放在本 session 的單一 `agents` window（一角色一 pane，pane 選項 `@role=<agent>`、`@engine=<engine>`，框線上方顯示 `#{@role} · #{@engine}`），依 `TEAM_LAYOUT` 排列；若同角色正在其他工作線執行，會被專案鎖拒絕。session 不存在時直接以第一個 agent 建立（不會留下空的預設 window）；第一次派工若 `$LOGS/watch.offset` 尚未建立，會先記下派工前的 `EVENTS.log` 位置，避免開 watch 前的事件漏接。
 - `claude` 啟動時若跳出 `Adding a new directory` 提示，`bin/spawn-agent` 會自動送 `Down` → 確認 `❯` 指在 `Yes` → `Enter`（最多重試 3 次）。
@@ -191,7 +191,7 @@ bin/spawn-agent <proj> <專案目錄名> <codex|claude|claude-<帳號>|agy> <模
 **安全邊界**（lead 抽驗時要看）：
 
 - **`codex`**：靠 OS 沙箱（`-s workspace-write -a $CODEX_APPROVAL`）與 role 規範，沒有內建 deny 清單；抽驗時確認 `git status` 與跨專案目錄未遭更動。
-- **`claude`**：`--permission-mode auto` 搭配 `$TEAM_ROOT/bootstrap/claude-rd.settings.json`（deny 所有通用 git 寫入指令與 `autocrlf`）。專案組要加 deny 時，放在 `$TEAM_ROOT/.local/claude-rd.settings.json`（不進版控；與 `verify-approved` 同處，開發 agent 寫不到）：`bin/_launch` 把它的 `permissions.deny` 與基本設定取聯集，其他欄位一律以基本設定為準（只能加限制，不能放寬或改 `defaultMode`／`allow`）；不是合法 JSON 就拒絕啟動。不讀 `$TEAM_STATE` 底下的設定（agent 寫得到）。
+- **`claude`**：`--permission-mode auto` 搭配 `$TEAM_ROOT/bootstrap/claude-rd.settings.json`（deny 所有通用 git 寫入指令與 `autocrlf`）。專案組要加 deny 時，放在 `$TEAM_ROOT/.local/claude-rd.settings.json`（不進版控；與 `verify-approved` 同處，開發 agent 寫不到）：`bin/_launch` 把它的 `permissions.deny` 與基本設定取聯集，其他欄位一律以基本設定為準（只能加限制，不能放寬或改 `defaultMode`／`allow`）；不是合法 JSON 就拒絕啟動。不讀 `$TEAM_STATE` 底下的設定（agent 寫得到）。`AGENT_READ_DIRS` 的目錄會自動加進 deny（`Edit(/<目錄>/**)`），只能讀不能改；目錄包含 agent 自己的專案目錄或 `TEAM_STATE` 時拒絕啟動。
 - **`agy`**：`--mode auto` 搭配全域 PreToolUse hook `$TEAM_ROOT/bootstrap/agy-gate.py`（跑一次 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 冪等合併 `"ai-team-state-gate"` 到 `${AGY_HOOKS_FILE:-$HOME/.gemini/config/hooks.json}`，保留既有其他 hook）。hook 只在 `bin/_launch` 設定 `TEAM_AGY_POLICY=rd` 時生效，不影響使用者自己的 `agy`。擋下：所有通用 git 寫入指令（含 `-C`、`--no-pager` 等全域參數，`env`／`sudo`／`VAR=` 等前綴，`sh -c '…'`）與 `autocrlf`；寫入 `$TEAM_ROOT/.local/`（安全控制檔，優先於下列放行）；寫入 `$TEAM_ROOT` 底下（若 `TEAM_STATE` 位於 `TEAM_ROOT` 內忽略目錄如 `state/`，放行 `TEAM_STATE` 底下）；寫入 `$PROJ_ROOT` 底下非本任務 `TEAM_AGENT_CWD` 的其他專案目錄。`TEAM_STATE` 等於或包含 `TEAM_ROOT`、`PROJ_ROOT` 或 `$TEAM_ROOT/.local`（或位於 `.local` 內）時視為設定過寬，拒絕所有寫入。
 
 ### 2.4 送訊息給執行中的 agent

@@ -140,6 +140,8 @@ echo "已啟動 ${agent}（${engine}${claude_acct:+ 帳號 $claude_acct} / 模�
 working="$(working_pat "$engine")"
 approval="$(approval_pat "$engine")"
 adddir_tries=0
+# TEAM_STATE 加上 AGENT_READ_DIRS 每個目錄都可能各跳一次提示，再留 2 次重試
+adddir_max=$((3 + $(agent_read_dirs 2>/dev/null | wc -l)))
 started=0
 i=0
 while [ "$i" -lt 90 ]; do
@@ -168,8 +170,8 @@ while [ "$i" -lt 90 ]; do
   fi
   if [ "$engine" = claude ] && pane_waiting_on "$agent" "$ADDDIR_PATTERN"; then
     adddir_tries=$((adddir_tries + 1))
-    if [ "$adddir_tries" -gt 3 ]; then
-      echo "TIMEOUT ${agent}：claude --add-dir 提示處理 3 次仍未通過"
+    if [ "$adddir_tries" -gt "$adddir_max" ]; then
+      echo "TIMEOUT ${agent}：claude --add-dir 提示處理 ${adddir_max} 次仍未通過"
       pane_tail "$agent" 20
       exit 6
     fi

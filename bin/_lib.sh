@@ -70,6 +70,8 @@ AGY_HOOKS_FILE="${AGY_HOOKS_FILE:-$HOME/.gemini/config/hooks.json}"
 # claude 帳號（見 claude_config_dir）：CLAUDE_ACCOUNT_FILE 的內容優先，其次 CLAUDE_ACCOUNT；都空就用 claude 自己的預設設定目錄
 CLAUDE_ACCOUNT="${CLAUDE_ACCOUNT:-}"
 CLAUDE_ACCOUNT_FILE="${CLAUDE_ACCOUNT_FILE:-}"
+# claude agent 額外可讀的目錄（規範庫、需求筆記…），冒號分隔；相對路徑以 PROJ_ROOT 為基準（見 agent_read_dirs）
+AGENT_READ_DIRS="${AGENT_READ_DIRS:-}"
 DEFAULT_TRUST_PATTERN="Trust this folder|Is this a project you created or one you trust|Do you trust the contents of this project"
 TRUST_PATTERN="${TRUST_PATTERN:-$DEFAULT_TRUST_PATTERN}"
 AGY_FALLBACK_PATTERN='conflicts with --effort|is not supported for model'
@@ -288,6 +290,29 @@ claude_config_dir() {
   local d="$HOME/.claude-$1"
   [ -d "$d" ] || die "claude 帳號 $1 的設定目錄不存在：${d}（請使用者先執行 CLAUDE_CONFIG_DIR=$d $CLAUDE_BIN 登入）"
   printf '%s\n' "$d"
+}
+
+# ---- claude agent 額外可讀的目錄 ----
+# agent_read_dirs：把 AGENT_READ_DIRS 展開成絕對路徑，一行一個；不存在的目錄警告後略過。
+# 這些目錄是唯讀參考資料：bin/_launch 對 claude 開發 agent 加 --add-dir 並自動 deny 寫入；
+# bin/review、bin/logic 的 claude 只有 Read/Grep/Glob，直接加 --add-dir。
+# 不可等於或包含 TEAM_STATE（agent 要寫 handoff）、PROJ_ROOT 本身。
+agent_read_dirs() {
+  local d rest="$AGENT_READ_DIRS"
+  while [ -n "$rest" ]; do
+    d="${rest%%:*}"
+    case "$rest" in *:*) rest="${rest#*:}" ;; *) rest="" ;; esac
+    [ -n "$d" ] || continue
+    case "$d" in /*) ;; *) d="$PROJ_ROOT/$d" ;; esac
+    d="${d%/}"
+    if [ ! -d "$d" ]; then
+      warn "AGENT_READ_DIRS 的目錄不存在，略過：$d"
+      continue
+    fi
+    case "$TEAM_STATE/" in "$d"/*) die "AGENT_READ_DIRS 不可包含 TEAM_STATE：$d" ;; esac
+    [ "$d" != "${PROJ_ROOT%/}" ] || die "AGENT_READ_DIRS 不可是 PROJ_ROOT 本身：$d"
+    printf '%s\n' "$d"
+  done
 }
 
 # render <範本> <目的地> [KEY=VALUE ...]：替換 {{KEY}}，目的地已存在就拒絕（不覆蓋）

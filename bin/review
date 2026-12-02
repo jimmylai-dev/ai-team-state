@@ -35,6 +35,16 @@ case "$engine" in
     ;;
 esac
 if [ -n "$claude_dir" ]; then export CLAUDE_CONFIG_DIR="$claude_dir"; fi
+# claude 額外可讀的目錄（AGENT_READ_DIRS）；它只有 Read/Grep/Glob，不必另外 deny
+read_args=()
+if [ "$engine" = claude ]; then
+  dirs_out="$(agent_read_dirs)" || exit 1
+  while IFS= read -r d; do
+    [ -z "$d" ] || read_args+=(--add-dir "$d")
+  done <<EOF
+$dirs_out
+EOF
+fi
 [ -n "$model" ] || die "未指定模型（必須先問使用者，不可省略）"
 check_effort "$engine" "$effort"
 
@@ -122,7 +132,7 @@ else
   (cd "$cwd" &&
     "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --restricted --tools Read,Grep,Glob \
       --strict-mcp-config --permission-prompts none --no-session-persistence \
-      --add-dir "$TEAM_STATE" --add-dir "$TEAM_ROOT" -- "$prompt") </dev/null >"$out" 2>"$log"
+      --add-dir "$TEAM_STATE" --add-dir "$TEAM_ROOT" ${read_args[@]+"${read_args[@]}"} -- "$prompt") </dev/null >"$out" 2>"$log"
   rc=$?
 fi
 set -e

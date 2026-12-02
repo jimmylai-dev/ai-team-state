@@ -33,27 +33,45 @@ case "$engine" in
     settings="$TEAM_ROOT/bootstrap/claude-rd.settings.json"
     [ -f "$settings" ] || die "找不到 claude 設定檔：$settings"
     extra="$TEAM_ROOT/.local/claude-rd.settings.json"
-    if [ -f "$extra" ]; then
-      command -v python3 >/dev/null || die "找不到 python3（合併 $extra 需要）"
+    [ -f "$extra" ] || extra=""
+    # AGENT_READ_DIRS：加 --add-dir 讓 agent 不必核准就能讀；--add-dir 也給編輯權，所以同時 deny 寫入。
+    # 目錄不可包含 agent 自己的專案目錄（會擋掉正常的修改）。
+    read_dirs=()
+    read_deny=()
+    dirs_out="$(agent_read_dirs)" || exit 1
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      case "$PWD/" in "$d"/*) die "AGENT_READ_DIRS 不可包含本 agent 的專案目錄：$d" ;; esac
+      read_dirs+=(--add-dir "$d")
+      read_deny+=("Edit(/$d/**)")
+    done <<EOF
+$dirs_out
+EOF
+    if [ -n "$extra" ] || [ ${#read_deny[@]} -gt 0 ]; then
+      command -v python3 >/dev/null || die "找不到 python3（合併 claude 設定需要）"
+      mkdir -p "$TEAM_ROOT/.local"
       merged="$TEAM_ROOT/.local/claude-rd.$role.merged.json"
-      python3 -I - "$settings" "$extra" "$merged" <<'EOF' || die "無法合併 claude 設定：$extra"
+      python3 -I - "$settings" "$extra" "$merged" ${read_deny[@]+"${read_deny[@]}"} <<'EOF' || die "無法合併 claude 設定：${extra:-AGENT_READ_DIRS}"
 import json, os, sys
 base_path, extra_path, out_path = sys.argv[1:4]
+dir_deny = sys.argv[4:]
 with open(base_path, encoding="utf-8") as f:
     base = json.load(f)
-try:
-    with open(extra_path, encoding="utf-8") as f:
-        extra = json.load(f)
-except ValueError as e:
-    sys.exit(f"錯誤：{extra_path} 不是合法 JSON：{e}")
-perms = extra.get("permissions", {}) if isinstance(extra, dict) else None
-deny = perms.get("deny", []) if isinstance(perms, dict) else None
-if not isinstance(deny, list) or not all(isinstance(d, str) for d in deny):
-    sys.exit(f"錯誤：{extra_path} 須是 JSON 物件，permissions.deny 須是字串陣列")
-if extra.keys() - {"permissions"} or perms.keys() - {"deny"}:
-    sys.stderr.write(f"警告：{extra_path} 只採用 permissions.deny，其他欄位忽略\n")
+deny = []
+if extra_path:
+    try:
+        with open(extra_path, encoding="utf-8") as f:
+            extra = json.load(f)
+    except ValueError as e:
+        sys.exit(f"錯誤：{extra_path} 不是合法 JSON：{e}")
+    perms = extra.get("permissions", {}) if isinstance(extra, dict) else None
+    deny = perms.get("deny", []) if isinstance(perms, dict) else None
+    if not isinstance(deny, list) or not all(isinstance(d, str) for d in deny):
+        sys.exit(f"錯誤：{extra_path} 須是 JSON 物件，permissions.deny 須是字串陣列")
+    if extra.keys() - {"permissions"} or perms.keys() - {"deny"}:
+        sys.stderr.write(f"警告：{extra_path} 只採用 permissions.deny，其他欄位忽略\n")
 merged = base.setdefault("permissions", {}).setdefault("deny", [])
-merged.extend(d for d in dict.fromkeys(deny) if d not in merged)
+merged.extend(d for d in dict.fromkeys(deny + dir_deny) if d not in merged)
 tmp = out_path + ".tmp"
 with open(tmp, "w", encoding="utf-8") as f:
     json.dump(base, f, ensure_ascii=False, indent=2)
@@ -68,7 +86,8 @@ EOF
       --effort "$effort" \
       --permission-mode auto \
       --settings "$settings" \
-      --add-dir "$TEAM_STATE"
+      --add-dir "$TEAM_STATE" \
+      ${read_dirs[@]+"${read_dirs[@]}"}
     ;;
   agy)
     # deny 清單在 bootstrap/agy-gate.py（全域 PreToolUse hook），只在 TEAM_AGY_POLICY=rd 時生效。
