@@ -70,7 +70,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | 腳本 | 用途 |
 |------|------|
 | `bin/init-state` | 建立／檢查 TEAM_STATE（在 git repo 內且未被忽略會報錯；路徑經過 symlink 會警告，`bin/spawn-agent` 也會） |
-| `TEAM_WS=<ws> bin/spawn-lead <claude\|codex\|agy> <issue>` | 在使用者自己的 tmux（目前 lead 所在的 session，或 `LEAD_SESSION`）開 window `lead-<ws>`，啟動新 lead 接手這條工作線（AGENT.md §0「開新 lead window」） |
+| `TEAM_WS=<ws> bin/spawn-lead <claude\|claude-<帳號>\|codex\|agy> <issue>` | 在使用者自己的 tmux（目前 lead 所在的 session，或 `LEAD_SESSION`）開 window `lead-<ws>`，啟動新 lead 接手這條工作線（AGENT.md §0「開新 lead window」） |
 | `.githooks/pre-push` | 防外洩：push 前掃新增內容、commit 訊息與作者，含 `.local/leak-patterns` 的字就擋下；啟用見下方「公開 repo 的防外洩檢查」 |
 | `bin/lint` | 檢查 `bin/` 腳本的語法，以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」（要寫成 `${var}`）；改過 `bin/` 後跑一次 |
 | `bin/new-role <proj> <dir>` | 從範本建立專案 role 與驗證腳本範本 |

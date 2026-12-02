@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # bin/spawn-lead — 在使用者自己的 tmux（預設 server，不是 TMUX_SOCKET）開一個 window lead-<ws>，啟動一個新的 lead 接手這條工作線
 #
-#   TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字…>
+#   TEAM_WS=<ws> bin/spawn-lead <claude|claude-<帳號>|codex|agy> <issue 文字…>
 #   TEAM_WS=<ws> LEAD_SESSION=<session> bin/spawn-lead …     # 目前 lead 不在 tmux 裡時，指定要開在哪個 session
 #
 # - 開在目前 lead 所在的 tmux session（從 $TMUX 判斷）；不在 tmux 裡就必須給 LEAD_SESSION。
 # - 同一個 session 已有 lead-<ws> window 就拒絕（代表已有 lead 在跑這條線）。
 # - issue 與工作線寫進 $LOGS/lead.prompt；新 lead 啟動時帶 TEAM_WS=<ws> 與 AI_TEAM_SPAWNED_LEAD=1，不會再問要不要開新 window。
 # - claude 用 /ai-team skill 進入流程；codex／agy 沒有 skill，改在初始 prompt 指示讀框架文件。引擎用使用者自己的預設設定與模型。
+# - claude 帳號與 bin/spawn-agent 相同：claude-<帳號> 用 $HOME/.claude-<帳號>；只寫 claude 依 CLAUDE_ACCOUNT_FILE、CLAUDE_ACCOUNT 決定。
+#   該帳號的 skills 目錄要有 ai-team skill（README「用 skill 啟動」）。
 # - codex：env 檔的 CODEX_LEAD_SANDBOX 有值時加 -s <值>（read-only／workspace-write／danger-full-access）。
 # - window 以 -d 開在背景，不會切走使用者目前的畫面；引擎結束後 window 留在 shell。
 # - 成功時 stdout 第一行印 LEAD_STARTED <session>:lead-<ws>。
@@ -16,14 +18,22 @@
 need_state
 
 [ -n "$TEAM_WS" ] || die "必須帶 TEAM_WS=<ws>（新 lead 負責的工作線）"
-[ $# -ge 2 ] || die "用法：TEAM_WS=<ws> bin/spawn-lead <claude|codex|agy> <issue 文字…>"
+[ $# -ge 2 ] || die "用法：TEAM_WS=<ws> bin/spawn-lead <claude|claude-<帳號>|codex|agy> <issue 文字…>"
 engine="$1"; shift
 issue="$*"
+claude_acct="" claude_dir=""
 case "$engine" in
   codex)  engine_bin="$CODEX_BIN" ;;
-  claude) engine_bin="$CLAUDE_BIN" ;;
+  claude|claude-?*)
+    engine_bin="$CLAUDE_BIN"
+    claude_acct="$(claude_account "$engine")"
+    claude_dir="$(claude_config_dir "$claude_acct")"
+    if [ -n "$claude_dir" ] && [ ! -e "$claude_dir/skills/ai-team/SKILL.md" ]; then
+      die "claude 帳號 $claude_acct 沒有 ai-team skill：請先 ln -s $(printf '%q' "$TEAM_ROOT/skills/ai-team") $(printf '%q' "$claude_dir/skills/ai-team")"
+    fi
+    engine="claude" ;;
   agy)    engine_bin="$AGY_BIN" ;;
-  *) die "引擎只能是 claude、codex 或 agy：$engine" ;;
+  *) die "引擎只能是 claude、claude-<帳號>、codex 或 agy：$engine" ;;
 esac
 command -v "$engine_bin" >/dev/null || die "找不到 ${engine} 執行檔：$engine_bin"
 case "$CODEX_LEAD_SANDBOX" in
@@ -71,6 +81,7 @@ launcher="$LOGS/lead-launch.sh"
   echo '#!/usr/bin/env bash'
   printf 'cd %q\n' "$TEAM_ROOT"
   printf 'export TEAM_WS=%q TEAM_ENV=%q AI_TEAM_SPAWNED_LEAD=1\n' "$TEAM_WS" "$TEAM_ENV"
+  [ -z "$claude_dir" ] || printf 'export CLAUDE_CONFIG_DIR=%q\n' "$claude_dir"
   case "$engine" in
     claude) printf '%q %q\n' "$engine_bin" "$first" ;;
     codex)
@@ -90,5 +101,5 @@ utmux new-window -d -t "=$session:" -n "$win" -c "$TEAM_ROOT" "bash $(printf '%q
 utmux set-option -w -t "=$session:=$win" @lead_ws "$TEAM_WS" 2>/dev/null || true
 
 echo "LEAD_STARTED ${session}:${win}"
-echo "引擎：${engine}；prompt：${prompt_file}。使用者切過去看：tmux select-window -t '${session}:${win}'"
+echo "引擎：${engine}${claude_acct:+（帳號 ${claude_acct}）}；prompt：${prompt_file}。使用者切過去看：tmux select-window -t '${session}:${win}'"
 echo "這個 lead（呼叫本腳本的你）之後不要再操作工作線 ${TEAM_WS}。"
