@@ -180,6 +180,7 @@ mkdir -p "$LOGS" "$TEAM_STATE/handoff"
 rm -f "$out"
 echo "邏輯查核中：$proj $slug 第 $round 問（引擎 ${engine}，模型 ${model}，effort ${effort}，cwd=${exec_cwd}），log：$log"
 
+vpane="$(viewer_open "logic-rd · r$round" "$log" "$exec_cwd" || true)"
 set +e
 if [ "$engine" = claude ]; then
   # 只給 Read/Grep/Glob，prompt 放在 -- 之後，以免被 --add-dir 吃掉。
@@ -194,6 +195,7 @@ else
 fi
 rc=$?
 set -e
+viewer_close "$vpane"
 
 if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
   blocked "$engine 查核失敗 rc=${rc}，見 $log_rel"

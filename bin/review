@@ -123,6 +123,7 @@ mkdir -p "$LOGS" "$TEAM_STATE/handoff"
 rm -f "$out"
 echo "審查中：$proj $slug 第 $round 輪（引擎 ${engine}，模型 ${model}，effort ${effort}，fp=${fp}），log：$log"
 
+vpane="$(viewer_open "review-rd · r$round" "$log" "$cwd" || true)"
 set +e
 if [ "$engine" = codex ]; then
   "$CODEX_BIN" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only -C "$cwd" -o "$out" "$prompt" </dev/null >"$log" 2>&1
@@ -136,6 +137,7 @@ else
   rc=$?
 fi
 set -e
+viewer_close "$vpane"
 
 if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
   blocked "$engine 審查失敗 rc=${rc}，見 $log_rel"

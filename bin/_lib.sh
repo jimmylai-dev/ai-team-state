@@ -54,6 +54,8 @@ else
   LOGS="$TEAM_STATE/.logs"
 fi
 AGENTS_WIN="agents"
+# pane 框線文字：agent 顯示「角色 · 引擎」，唯讀角色的進度窗格（@viewer）顯示其名稱
+PANE_BORDER_FORMAT=' #{?@role,#{@role} · #{@engine},#{@viewer}} '
 # agents window 的 pane 排列方式（tmux select-layout）：even-vertical（預設）／tiled／main-vertical…
 TEAM_LAYOUT="${TEAM_LAYOUT:-even-vertical}"
 DEFAULT_MODEL="${DEFAULT_MODEL:-}"
@@ -127,6 +129,36 @@ session_agents() {
     tmux list-panes -s -t "=$TMUX_SESSION" -F '#{@role}' 2>/dev/null | awk 'NF' || true
     tmux list-windows -t "=$TMUX_SESSION" -F '#{window_name}' 2>/dev/null | grep -- '-rd$' || true
   } | sort -u
+}
+
+# 唯讀角色（bin/review、bin/logic）的進度窗格：在 agents window 開一個 pane 跑 tail -F，只給人看。
+# - 不設 @role／@engine（只設 @viewer），所以 session_agents、agent_target、專案鎖與 bin/watch 都不會把它當 agent。
+# - 盡力而為：tmux 不可用或開不成時只印警告，絕不影響查核／審查本身。
+# - 用法：pane_id="$(viewer_open <名稱> <log 檔> <工作目錄>)"；結束後 viewer_close "$pane_id"（留 VIEWER_LINGER 秒再關）。
+VIEWER_LINGER="${VIEWER_LINGER:-30}"
+viewer_open() {
+  local name="$1" f="$2" cwd="$3" win="=$TMUX_SESSION:=$AGENTS_WIN" t cmd
+  command -v tmux >/dev/null 2>&1 || return 0
+  : >"$f" 2>/dev/null || return 0
+  cmd="exec tail -n 200 -F $(printf '%q' "$f")"
+  if ! tmux has-session -t "=$TMUX_SESSION" 2>/dev/null; then
+    t="$(tmux new-session -d -P -F '#{pane_id}' -s "$TMUX_SESSION" -n "$AGENTS_WIN" -x 240 -y 64 -c "$cwd" "$cmd" 2>/dev/null)" || return 0
+    tmux set-option -w -t "$win" pane-border-status top 2>/dev/null || true
+  elif ! { tmux list-windows -t "=$TMUX_SESSION" -F '#{window_name}' 2>/dev/null || true; } | grep -qxF -- "$AGENTS_WIN"; then
+    t="$(tmux new-window -d -P -F '#{pane_id}' -t "=$TMUX_SESSION:" -n "$AGENTS_WIN" -c "$cwd" "$cmd" 2>/dev/null)" || return 0
+    tmux set-option -w -t "$win" pane-border-status top 2>/dev/null || true
+  else
+    t="$(tmux split-window -d -P -F '#{pane_id}' -t "$win" -c "$cwd" "$cmd" 2>/dev/null)" || return 0
+    tmux select-layout -t "$win" "$TEAM_LAYOUT" >/dev/null 2>&1 || true
+  fi
+  tmux set-option -w -t "$win" pane-border-format "$PANE_BORDER_FORMAT" 2>/dev/null || true
+  tmux set-option -p -t "$t" @viewer "$name" 2>/dev/null || true
+  echo "$t"
+}
+# 留一會兒讓人看到最後輸出再關；背景執行，不擋腳本結束。
+viewer_close() {
+  [ -n "${1:-}" ] || return 0
+  ( sleep "$VIEWER_LINGER"; tmux kill-pane -t "$1" >/dev/null 2>&1 || true ) >/dev/null 2>&1 &
 }
 
 # 檢查同 tmux server 上屬於同一 TMUX_SESSION_BASE 的其他工作線，是否有同角色的非 shell 程式正在跑；

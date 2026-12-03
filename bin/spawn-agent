@@ -115,11 +115,11 @@ else
     die "agents window 切不出新 pane（空間不足？）。請先關掉已結案、停在 shell 的 pane：tmux${sock_hint} kill-pane -t <pane id>（可用 tmux${sock_hint} list-panes -s -t =$TMUX_SESSION -F '#{pane_id} #{@role} #{@engine}' 查詢）"
   fi
   tmux select-layout -t "$win" "$TEAM_LAYOUT" >/dev/null
-  tmux set-option -w -t "$win" pane-border-format ' #{@role} · #{@engine} '
+  tmux set-option -w -t "$win" pane-border-format "$PANE_BORDER_FORMAT"
 fi
 if [ "$new_win" = 1 ]; then
   tmux set-option -w -t "$win" pane-border-status top
-  tmux set-option -w -t "$win" pane-border-format ' #{@role} · #{@engine} '
+  tmux set-option -w -t "$win" pane-border-format "$PANE_BORDER_FORMAT"
 fi
 tmux set-option -p -t "$t" @role "$agent"
 tmux set-option -p -t "$t" @engine "$engine"
