@@ -1,6 +1,6 @@
 # README — ai-team-state
 
-多專案多引擎 agent 協作框架：一個 team lead 帶多個開發 agent（支援 `codex`、`claude`、`agy`）＋ 唯讀審查與邏輯查核 agent（`bin/review`、`bin/logic` 以唯讀方式執行，引擎可選 `codex` 或 `claude`），分工開發各自負責的專案。
+多專案多引擎 agent 協作框架：一個 team lead 帶多個開發 agent（支援 `codex`、`claude`、`agy`）＋ 唯讀審查與邏輯查核 agent（`bin/review`、`bin/logic` 以唯讀方式執行，引擎一樣可選 `codex`、`claude`、`agy`），分工開發各自負責的專案。
 lead 不寫專案的程式，只派工與彙整。協作模型用語見 [GLOSSARY.md](./GLOSSARY.md)。
 
 ## 框架與資料分開
@@ -32,6 +32,8 @@ bin/new-role <proj> <專案目錄名>     # 每個專案一次，填寫其「專
 # 若要使用 agy 引擎，首次註冊全域安全 hook（不影響你自己的 agy）：
 bash bootstrap/install-agy-hook.sh
 ```
+
+審查與邏輯查核要用 `claude` 或 `agy` 時，另外安裝 `bubblewrap` 與 `passt`（Linux／WSL）：它們在唯讀沙箱裡執行。沒裝（含 macOS）時 `agy` 會拒絕執行，`claude` 退回不能跑 git 的模式。保證範圍與限制見 [AGENT.md](./AGENT.md) §2.1。
 
 Windows：tmux 與引擎 CLI 裝在 WSL，上面的指令在 WSL 裡跑；之後 lead 從 Git Bash 用 `bin/wsl <腳本> …` 呼叫（AGENT.md §0「Windows（WSL）」）。
 
@@ -82,8 +84,8 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/watch [秒]` | 背景監看：DONE/BLOCKED（依 `TEAM_WS` 分線，附期間 START）、各引擎核准畫面（`APPROVAL <agent>（<engine>）`）、信任提示、引擎退出、連續閒置（`WATCH_IDLE`，預設 600 秒）、逾時（附引擎與工作中／閒置）；支援 `WATCH_IGNORE` |
 | `bin/verify <proj> <slug>` | lead 在交件工作區的乾淨複本重跑編譯與測試（`verify/<proj>.sh`），寫報告並代寫事件（有 `TEAM_WS` 寫 `verify@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/verify <proj> --approve` | 讀過驗證腳本後登記其 hash；腳本被改過就拒跑 |
-| `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`／`claude-<帳號>`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
-| `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`／`claude-<帳號>`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
+| `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
+| `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋（依 `TEAM_WS` 分線）；結案前必跑 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bin/wsl <腳本> [參數…]` | Windows（Git Bash）的 lead 經 WSL 呼叫上面任一腳本，參數原樣傳遞；`TEAM_ENV` 可寫 Windows 路徑，`TEAM_WS` 等變數經 `WSLENV` 帶進去（AGENT.md §0「Windows（WSL）」） |
@@ -156,6 +158,7 @@ ai-team-state/                 # TEAM_ROOT（版控）
 ├── roles/                     # _rd-common.md、review-rd.md、logic-rd.md
 ├── skills/                    # Claude Code lead 用 skill
 ├── .local/                    # 不進版控、agent 寫不到：bin/verify 登記的腳本 hash、選填 claude-rd.settings.json（額外 deny）
+├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱）
 └── templates/                 # PROJECTS.md、LESSONS.md、role-rd.md、task.md、logic-task.md、handoff-rd.md、handoff-review.md、verify.sh
 
 $TEAM_STATE/                   # 你的資料（不進版控）

@@ -27,7 +27,7 @@ _Avoid_: 主控、manager
 _Avoid_: agent（指職責時）、人員
 
 **引擎**：
-執行角色的 AI CLI。開發 agent（`<proj>-rd`）支援 `codex`、`claude` 與 `agy`（Antigravity CLI）；唯讀角色（`review-rd`、`logic-rd`）支援 `codex`（`codex exec -s read-only`）或 `claude`（`claude -p --restricted --tools Read,Grep,Glob`），用 `REVIEW_ENGINE`／`LOGIC_ENGINE` 指定，預設 `codex`。
+執行角色的 AI CLI。開發 agent（`<proj>-rd`）支援 `codex`、`claude` 與 `agy`（Antigravity CLI）；唯讀角色（`review-rd`、`logic-rd`）也支援這三種，用 `REVIEW_ENGINE`／`LOGIC_ENGINE` 指定，預設 `codex`，並在**唯讀沙箱**裡執行。
 _Avoid_: 工具、平台、provider
 
 **模型**：
@@ -45,6 +45,9 @@ _Avoid_: codex（指 agent 時）、bot
 
 **派工基準**：
 任務書在派工當下記錄的 `base commit` 與派工前已存在的未提交改動，作為 `review-rd` 與 `bin/fingerprint` 判斷本任務變更範圍的依據。
+
+**唯讀沙箱**：
+執行唯讀角色的 OS 層隔離，保證寫不進本機檔案系統。`codex` 用自己的 `-s read-only`；`claude` 與 `agy` 由 `bin/review`、`bin/logic` 套上 `pasta`＋`bwrap`，不可用時 `agy` 拒絕執行、`claude` 退回沒有 shell 的模式（限制見 [AGENT.md](./AGENT.md) §2.1）。
 
 **工作區指紋（fp）**：
 由 `HEAD`、相對 `base commit` 的 diff 與未追蹤檔案內容計算出的 12 碼雜湊值。開發 agent 回報 `DONE` 時自動寫入 `EVENTS.log`，`bin/verify`、`bin/review` 與 `bin/fingerprint` 藉此確認驗證與審查對象就是最後交件的工作區。

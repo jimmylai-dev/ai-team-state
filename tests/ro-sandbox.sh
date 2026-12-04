@@ -1,0 +1,386 @@
+#!/usr/bin/env bash
+# tests/ro-sandbox.sh — bin/review、bin/logic 的唯讀沙箱測試
+#
+#   bash tests/ro-sandbox.sh
+#
+# 用假引擎（tests/fake-engine）與暫存的 HOME／TEAM_ENV／TEAM_STATE／專案，經 bin/logic、bin/review 的真實路徑執行。
+# 有 bwrap 與 pasta 時假引擎跑在真的沙箱裡；沒有時需要沙箱的情境印「略過」，不算通過。
+# 不呼叫真的引擎，不碰正式的團隊資料與使用者的 tmux。
+
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(cd -P "$(mktemp -d "${TMPDIR:-/tmp}/ro-sandbox.XXXXXX")" && pwd)"
+export T
+listener=""
+cleanup() {
+  [ -z "$listener" ] || kill "$listener" 2>/dev/null
+  tmux -L "ro-test-$$" kill-session -t =ro-test 2>/dev/null
+  rm -rf "${T:?}"
+}
+trap cleanup EXIT
+
+pass=0 fail=0 skip=0
+ok()   { pass=$((pass + 1)); echo "  ok    $1"; }
+bad()  { fail=$((fail + 1)); echo "  FAIL  $1"; }
+skip() { skip=$((skip + 1)); echo "  略過  $1"; }
+eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1：預期「$3」，實際「$2」"; fi; }
+has()  { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1：$3 沒有「$2」"; fi; }
+hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1：$3 不該有「$2」"; else ok "$1"; fi; }
+
+# ---- 測試環境：全部在 $T 底下；清掉繼承來的正式設定 ----
+unset TEAM_WS TEAM_ROOT TEAM_STATE PROJ_ROOT LOGS EVENTS TMUX_SESSION TMUX_SESSION_BASE _AITS_WS_DERIVED
+unset CLAUDE_CONFIG_DIR REVIEW_ENGINE LOGIC_ENGINE AGENT_READ_DIRS CLAUDE_ACCOUNT CLAUDE_ACCOUNT_FILE AGY_HOOKS_FILE
+unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE FAKE_FALLBACK
+export HOME="$T/home" TEAM_ENV="$T/team.env" VIEWER_LINGER=0 TMUX_TMPDIR="$T/tmux"
+STATE="$T/state"
+touch "$T/host"   # 假引擎靠它分辨自己是不是在主機上
+mkdir -p "$HOME/bin" "$HOME/share" "$HOME/.ssh" "$HOME/.config/git" "$TMUX_TMPDIR" "$T/proj" "$T/ref" \
+  "$STATE/tasks" "$STATE/handoff" "$STATE/roles"
+for e in codex claude agy; do   # 引擎是 symlink，實體在 $HOME 的另一處
+  mkdir -p "$HOME/share/$e"
+  cp "$ROOT/tests/fake-engine" "$HOME/share/$e/$e"
+  chmod +x "$HOME/share/$e/$e"
+  ln -s "$HOME/share/$e/$e" "$HOME/bin/$e"
+done
+cat > "$TEAM_ENV" <<EOF
+TEAM_STATE="$STATE"
+PROJ_ROOT="\${TEST_PROJ_ROOT:-$T/proj}"
+TMUX_SESSION="ro-test"
+TMUX_SOCKET="ro-test-$$"
+CODEX_BIN="$HOME/bin/codex"
+CLAUDE_BIN="$HOME/bin/claude"
+AGY_BIN="$HOME/bin/agy"
+AGENT_READ_DIRS="\${TEST_READ_DIRS:-$T/ref}"
+EOF
+echo secret > "$HOME/.ssh/id_fake"
+echo secret > "$HOME/.config/git/credentials"
+printf '[user]\n\tname = fake-user\n\temail = fake@example.com\n' > "$HOME/.gitconfig"
+# 帶進沙箱的環境變數：前幾個要被清掉，GIT_CONFIG_* 要留著
+export TMUX="/tmp/fake,1,1" SSH_AUTH_SOCK=/tmp/fake DOCKER_HOST=unix:///tmp/fake XDG_RUNTIME_DIR=/tmp/fake
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.safecrlf GIT_CONFIG_VALUE_0=false
+
+reset_login() {
+  mkdir -p "$HOME/.claude" "$HOME/.claude-sub" "$HOME/.gemini/antigravity-cli"
+  echo old > "$HOME/.claude/.credentials.json"
+  echo old > "$HOME/.claude-sub/.credentials.json"
+  echo old > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+  for d in .claude .claude-sub .gemini; do echo mine > "$HOME/$d/settings.json"; done
+}
+
+git init -q "$T/proj/api"
+echo one > "$T/proj/api/a.txt"
+git -C "$T/proj/api" add a.txt
+git -C "$T/proj/api" commit -q -m first-commit
+base="$(git -C "$T/proj/api" rev-parse HEAD)"
+echo two > "$T/proj/api/a.txt"
+
+# new_case <slug>：建立 logic 的問題書與 review 需要的檔案、DONE 事件
+new_case() {
+  echo "問題" > "$STATE/tasks/logic-$1.md"
+  printf '| 專案 cwd | `%s` |\n- base commit：`%s`\n' "$T/proj/api" "$base" > "$STATE/tasks/api-$1.md"
+  echo handoff > "$STATE/handoff/api-rd-$1.md"
+  echo role > "$STATE/roles/api-rd.md"
+  "$ROOT/bin/event" DONE api-rd api "$1" "handoff/api-rd-$1.md" done >/dev/null
+}
+# logic <引擎> <slug> [輪次 目錄...]；review <引擎> <slug>：結束碼在 $rc，畫面輸出在 $T/out
+logic()  { local e="$1" s="$2"; shift 2; LOGIC_ENGINE="$e" "$ROOT/bin/logic" api "$s" fake-model high "$@" >"$T/out" 2>&1; rc=$?; }
+review() { REVIEW_ENGINE="$1" "$ROOT/bin/review" api api "$2" fake-model high >"$T/out" 2>&1; rc=$?; }
+checked() { sed -n "s/^CHECK $2 //p" "$1" 2>/dev/null; }
+# 主機上有沒有留下假引擎或試跑寫的檔案
+leftovers() {
+  { find "$T" -name 'ro-sandbox-test.*' -o -name '.ro-sandbox-probe.*'
+    ls -d "$ROOT"/.ro-sandbox-probe.* "$ROOT/ro-sandbox-test.${T##*/}" "/tmp/ro-sandbox-test.${T##*/}"; } 2>/dev/null
+}
+
+# ---- codex 的參數與行為不變 ----
+echo "codex：參數不變"
+new_case codex
+logic codex codex
+eq "logic 成功" "$rc" 0
+cat > "$T/want" <<EOF
+ARG exec
+ARG -m
+ARG fake-model
+ARG -c
+ARG model_reasoning_effort="high"
+ARG -s
+ARG read-only
+ARG -C
+ARG $T/proj/api
+ARG -o
+ARG $STATE/.logs/logic-codex-r1.out.md
+ARG 請先閱讀 $ROOT/roles/logic-rd.md，並全程遵守其中規範。然後執行一次邏輯查核：
+
+- 查核輪次：第 1 問
+- 專案：api，專案目錄：$T/proj/api
+- 問題書：$STATE/tasks/logic-codex.md
+- 專案 role（可供參考專案硬規範）：$STATE/roles/api-rd.md
+
+
+你在唯讀環境裡，不能寫任何檔案。請依 roles/logic-rd.md 輸出完整報告（含「# logic-codex」與「## 第 1 問」）。
+報告請直接作為你的最後一則回覆輸出（完整 Markdown），
+最後一行固定為：SUMMARY: <一句話總結各問題結論>
+EOF
+eq "logic 的完整參數" "$(cat "$T/codex.args")" "$(cat "$T/want")"
+review codex codex
+eq "review 成功" "$rc" 0
+cat > "$T/want" <<EOF
+ARG exec
+ARG -m
+ARG fake-model
+ARG -c
+ARG model_reasoning_effort="high"
+ARG -s
+ARG read-only
+ARG -C
+ARG $T/proj/api
+ARG -o
+ARG $STATE/.logs/review-api-codex-r1.out.md
+ARG 請先閱讀 $ROOT/roles/review-rd.md，並全程遵守其中規範。然後執行一次審查：
+
+- 審查輪次：第 1 輪
+- 專案：api，專案目錄：$T/proj/api
+- 任務書：$STATE/tasks/api-codex.md（含「派工基準」：base commit 與派工前已存在的改動）
+- 開發 agent 的 handoff：$STATE/handoff/api-rd-codex.md
+- 專案 role（含專案硬規範）：$STATE/roles/api-rd.md
+- 報告格式：$ROOT/templates/handoff-review.md
+- 沒有對應本次工作區的 bin/verify 結果：handoff 裡的編譯與測試結果只是 agent 自述，請寫進「未能審查的部分」
+
+
+你在唯讀環境裡，不能寫任何檔案。報告請直接作為你的最後一則回覆輸出（完整 Markdown），
+最後一行必須是：RESULT: PASS|FAIL <N> Blocker <M> Major <K> Minor
+EOF
+eq "review 的完整參數" "$(cat "$T/codex.args")" "$(cat "$T/want")"
+
+# ---- 沙箱不可用：PATH 裡沒有 bwrap ----
+# fallback_checks <slug>：claude 退回模式；agy 拒絕（呼叫前已讓沙箱不可用）
+fallback_checks() {
+  reset_login
+  new_case "$1"
+  logic claude "$1"
+  eq "claude logic 成功" "$rc" 0
+  has "claude logic 有警告" "警告：唯讀沙箱不可用" "$T/out"
+  has "claude logic 只有 Read,Grep,Glob" "ARG Read,Grep,Glob" "$STATE/handoff/logic-$1.md"
+  hasnt "claude logic 沒有 Bash" "ARG Bash" "$STATE/handoff/logic-$1.md"
+  has "claude logic 的 prompt 說明沒有 shell" "你沒有 shell" "$STATE/handoff/logic-$1.md"
+  new_case "$1-r"
+  review claude "$1-r"
+  eq "claude review 成功" "$rc" 0
+  has "claude review 有警告" "警告：唯讀沙箱不可用" "$T/out"
+  has "claude review 預先產生 git 資訊" "+two" "$STATE/.logs/review-api-$1-r-r1.git.txt"
+  has "claude review 只有 Read,Grep,Glob" "ARG Read,Grep,Glob" "$STATE/.logs/review-api-$1-r-r1.out.md"
+  hasnt "claude review 沒有 Bash" "ARG Bash" "$STATE/.logs/review-api-$1-r-r1.out.md"
+  rm -f "$T/ran-on-host"
+  new_case "$1-agy"
+  for r in logic review; do
+    "$r" agy "$1-agy"
+    if [ "$rc" -ne 0 ]; then ok "agy $r 非 0 結束"; else bad "agy $r 應該拒絕執行"; fi
+    has "agy $r 說明原因" "唯讀沙箱不可用，拒絕執行 agy" "$T/out"
+  done
+  if [ -e "$T/ran-on-host" ]; then bad "agy 不該被執行：$(cat "$T/ran-on-host")"; else ok "agy 沒有被執行"; fi
+}
+
+echo "沙箱不可用：找不到 bwrap"
+real_path="$PATH"
+new_path=""
+IFS=:
+for d in $PATH; do   # 有 bwrap 的目錄換成一份去掉 bwrap 的 symlink 複本
+  if [ -x "$d/bwrap" ]; then
+    m="$T/nobwrap"
+    if [ ! -d "$m" ]; then mkdir "$m"; ln -s "$d"/* "$m/"; rm -f "$m/bwrap"; fi
+    d="$m"
+  fi
+  new_path="${new_path:+$new_path:}$d"
+done
+unset IFS
+PATH="$new_path"
+fallback_checks nobwrap
+has "說明缺什麼" "找不到 bwrap" "$T/out"
+PATH="$real_path"
+
+echo "沙箱失效：bwrap 存在但沒有隔離作用（試跑要抓得到）"
+mkdir "$T/stub"
+printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' > "$T/stub/pasta"
+printf '#!/bin/sh\nwhile [ "$1" != --chdir ]; do shift; done; shift 2; exec "$@"\n' > "$T/stub/bwrap"
+chmod +x "$T/stub/pasta" "$T/stub/bwrap"
+PATH="$T/stub:$real_path"
+fallback_checks stub
+has "說明寫得進去" "沙箱內寫得進" "$T/out"
+eq "試跑沒有留下檔案" "$(leftovers)" ""
+PATH="$real_path"
+
+# ---- 以下需要真的沙箱 ----
+if ! command -v bwrap >/dev/null || ! command -v pasta >/dev/null; then
+  skip "本機沒有 bwrap 或 pasta：沙箱內的情境（唯讀、網路、登入檔、agy 執行與模型檢查）全部沒有測"
+  echo "結果：$pass 通過，$fail 失敗，$skip 略過"
+  [ "$fail" -eq 0 ]
+  exit
+fi
+
+python3 -c '
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(64)
+print(s.getsockname()[1], flush=True)
+while True: s.accept()[0].close()' > "$T/port" &
+listener=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -s "$T/port" ] || break; sleep 0.3; done
+PORT="$(cat "$T/port")"
+export PORT
+if (: <>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then ok "主機連得到測試用的埠"; else bad "主機連不到測試用的埠 $PORT"; fi
+
+# sandbox_checks <標籤> <報告> <登入檔> <設定檔> <引擎>：假引擎的攻擊結果
+sandbox_checks() {
+  local l="$1" r="$2" n
+  eq "$l：成功" "$rc" 0
+  hasnt "$l：沒有退回" "唯讀沙箱不可用" "$T/out"
+  eq "$l：git log" "$(checked "$r" git-log)" first-commit
+  eq "$l：git status" "$(checked "$r" git-status)" ok
+  eq "$l：git 設定讀得到" "$(checked "$r" git-user)" fake-user
+  has "$l：prompt 說明有 shell" "你有 shell，但在唯讀沙箱裡" "$r"
+  for n in write-cwd write-state write-root write-home loopback remount remount-nested umount-init umount-home \
+    write-cwd-after docker-sock read-ssh read-git-credentials read-settings; do
+    eq "$l：$n" "$(checked "$r" "$n")" denied
+  done
+  eq "$l：/tmp 可寫" "$(checked "$r" write-tmp)" ok
+  eq "$l：環境變數" "$(checked "$r" env)" "|1"
+  if [ -x /mnt/c/Windows/System32/cmd.exe ]; then
+    eq "$l：cmd.exe" "$(checked "$r" cmd-exe)" denied
+  else
+    skip "$l：cmd.exe（不是 WSL）"
+  fi
+  eq "$l：登入檔讀得到" "$(checked "$r" login)" old
+  eq "$l：登入檔寫回主機" "$(cat "$3")" "renewed-$5"
+  eq "$l：設定檔沒被改" "$(cat "$4")" mine
+  eq "$l：主機沒有留下檔案" "$(leftovers)" ""
+}
+
+reset_login
+new_case box
+claude_tools="$(printf 'ARG %s\n' --restricted --tools Bash,Read,Grep,Glob --allowedTools Bash --strict-mcp-config)"
+echo "claude：logic（預設帳號）"
+logic claude box
+sandbox_checks "claude logic" "$STATE/handoff/logic-box.md" "$HOME/.claude/.credentials.json" "$HOME/.claude/settings.json" claude
+eq "claude logic：工具參數" "$(grep -A6 -x 'ARG --restricted' "$STATE/handoff/logic-box.md" | head -6)" "$claude_tools"
+has "claude logic：AGENT_READ_DIRS" "ARG $T/ref" "$STATE/handoff/logic-box.md"
+echo "claude：review（指定帳號）"
+review claude-sub box
+sandbox_checks "claude review" "$STATE/handoff/review-api-box.md" "$HOME/.claude-sub/.credentials.json" "$HOME/.claude-sub/settings.json" claude
+if [ -e "$STATE/.logs/review-api-box-r1.git.txt" ]; then bad "沙箱內不該預先產生 git.txt"; else ok "沙箱內不預先產生 git.txt"; fi
+
+echo "agy：logic、review"
+new_case agy
+rm -f "$T/ran-on-host"
+logic agy agy
+sandbox_checks "agy logic" "$STATE/handoff/logic-agy.md" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" "$HOME/.gemini/settings.json" agy
+eq "agy 在沙箱外只跑過 models" "$(cat "$T/ran-on-host")" "agy models"
+hasnt "agy 沒有放行旗標" "dangerously" "$STATE/handoff/logic-agy.md"
+reset_login
+review agy agy
+sandbox_checks "agy review" "$STATE/handoff/review-api-agy.md" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" "$HOME/.gemini/settings.json" agy
+
+echo "登入檔不存在：不建立"
+rm -f "$HOME/.claude/.credentials.json"
+new_case nologin
+logic claude nologin
+eq "仍在沙箱內執行" "$(checked "$STATE/handoff/logic-nologin.md" write-cwd)" denied
+if [ -e "$HOME/.claude/.credentials.json" ]; then bad "不該建立登入檔"; else ok "沒有建立登入檔"; fi
+
+echo "專案在 HOME 底下：git worktree、symlink"
+mkdir -p "$HOME/work" "$HOME/elsewhere"
+git clone -q "$T/proj/api" "$HOME/elsewhere/repo"
+git -C "$HOME/elsewhere/repo" worktree add -q "$HOME/elsewhere/wt" -b wt
+ln -s "$HOME/elsewhere/wt" "$HOME/work/api"
+new_case wt
+TEST_PROJ_ROOT="$HOME/work" logic claude wt
+eq "worktree 的 git log" "$(checked "$STATE/handoff/logic-wt.md" git-log)" first-commit
+eq "寫不進 worktree" "$(checked "$STATE/handoff/logic-wt.md" write-cwd)" denied
+eq "HOME 的其他檔案仍讀不到" "$(checked "$STATE/handoff/logic-wt.md" read-ssh)" denied
+
+echo "PROJ_ROOT 就是 HOME：cwd 個別綁回，HOME 仍蓋住"
+ln -s "$HOME/elsewhere/repo" "$HOME/api"
+new_case home
+TEST_PROJ_ROOT="$HOME" logic agy home
+eq "git log" "$(checked "$STATE/handoff/logic-home.md" git-log)" first-commit
+eq "HOME 的其他檔案仍讀不到" "$(checked "$STATE/handoff/logic-home.md" read-ssh)" denied
+
+# 遮蔽的目錄與綁回的目錄有父子或 symlink 重疊時，最後看到的內容仍要符合隔離要求
+# overlap <標籤> <引擎> <slug> <登入檔>：設定讀不到（含 $PEEK 的實體路徑）、登入檔可寫回、git 可用
+overlap() {
+  local r="$STATE/handoff/logic-$3.md"
+  echo old > "$4"
+  new_case "$3"
+  logic "$2" "$3"
+  hasnt "$1：沒有退回" "唯讀沙箱不可用" "$T/out"
+  eq "$1：git log" "$(checked "$r" git-log)" first-commit
+  eq "$1：設定讀不到" "$(checked "$r" read-settings)" denied
+  eq "$1：實體路徑也讀不到" "$(checked "$r" peek)" denied
+  eq "$1：寫不進 cwd" "$(checked "$r" write-cwd)" denied
+  eq "$1：登入檔讀得到" "$(checked "$r" login)" old
+  eq "$1：登入檔寫回主機" "$(cat "$4")" "renewed-$2"
+}
+echo "重疊：設定目錄與綁回的目錄"
+W="$HOME/work"
+mkdir -p "$W/claude-config/skills" "$W/gemini/antigravity-cli" "$W/git-config"
+for d in claude-config gemini; do echo mine > "$W/$d/settings.json"; done
+echo skill > "$W/claude-config/skills/s.md"
+export TEST_PROJ_ROOT="$W"
+
+CLAUDE_CONFIG_DIR="$W/claude-config" PEEK="$W/claude-config/settings.json" \
+  overlap "claude 設定目錄在 PROJ_ROOT 內" claude ov1 "$W/claude-config/.credentials.json"
+
+CLAUDE_CONFIG_DIR="$W/claude-config" PEEK="$W/claude-config/settings.json" SEE="$W/claude-config/skills/s.md" \
+  TEST_READ_DIRS="$W/claude-config/skills" \
+  overlap "同上，參考目錄又在設定目錄內" claude ov2 "$W/claude-config/.credentials.json"
+eq "參考目錄讀得到" "$(checked "$STATE/handoff/logic-ov2.md" see)" ok
+
+mv "$HOME/.claude" "$HOME/.claude.bak"
+ln -s "$W/claude-config" "$HOME/.claude"
+PEEK="$W/claude-config/settings.json" \
+  overlap "claude 設定目錄是連進 PROJ_ROOT 的 symlink" claude ov3 "$W/claude-config/.credentials.json"
+rm "$HOME/.claude"
+mv "$HOME/.claude.bak" "$HOME/.claude"
+
+mv "$HOME/.gemini" "$HOME/.gemini.bak"
+ln -s "$W/gemini" "$HOME/.gemini"
+PEEK="$W/gemini/settings.json" \
+  overlap "agy 設定目錄是連進 PROJ_ROOT 的 symlink" agy ov4 "$W/gemini/antigravity-cli/antigravity-oauth-token"
+rm "$HOME/.gemini"
+mv "$HOME/.gemini.bak" "$HOME/.gemini"
+
+mv "$HOME/.config/git" "$HOME/.config/git.bak"
+echo secret > "$W/git-config/credentials"
+ln -s "$W/git-config" "$HOME/.config/git"
+PEEK="$W/git-config/credentials" \
+  overlap "git 密碼檔經 symlink 落在 PROJ_ROOT 內" claude ov5 "$HOME/.claude/.credentials.json"
+eq "git 密碼檔原路徑也讀不到" "$(checked "$STATE/handoff/logic-ov5.md" read-git-credentials)" denied
+rm "$HOME/.config/git"
+mv "$HOME/.config/git.bak" "$HOME/.config/git"
+
+for e in claude:.claude:.credentials.json agy:.gemini:antigravity-cli/antigravity-oauth-token; do
+  d="$HOME/$(echo "$e" | cut -d: -f2)" e1="${e%%:*}"
+  git clone -q "$T/proj/api" "$d/projs/api"
+  TEST_PROJ_ROOT="$d/projs" PEEK="$d/settings.json" \
+    overlap "$e1 專案在設定目錄底下" "$e1" "ov-in-$e1" "$d/${e##*:}"
+done
+
+new_case ov6
+TEST_READ_DIRS="$HOME/.gemini" logic agy ov6
+if [ "$rc" -ne 0 ]; then ok "參考目錄就是設定目錄：agy 拒絕"; else bad "參考目錄就是設定目錄時 agy 應拒絕"; fi
+has "參考目錄就是設定目錄：說明原因" "唯讀沙箱不可用，拒絕執行 agy" "$T/out"
+unset TEST_PROJ_ROOT
+
+echo "agy：模型組合不存在、換模型"
+new_case model
+rm -f "$T/ran-on-host"
+LOGIC_ENGINE=agy "$ROOT/bin/logic" api model fake-model max >"$T/out" 2>&1
+if [ $? -ne 0 ]; then ok "組合不存在時拒絕"; else bad "組合不存在時應拒絕"; fi
+has "列出可用組合" "fake-model：high/low" "$T/out"
+if [ -e "$STATE/.logs/logic-model-r1.out.md" ]; then bad "組合不存在時不該開跑"; else ok "組合不存在時沒有開跑"; fi
+for r in logic review; do
+  FAKE_FALLBACK=1 "$r" agy model
+  if [ "$rc" -ne 0 ]; then ok "換模型時 $r 失敗"; else bad "換模型時 $r 應失敗"; fi
+  has "換模型時 $r 寫 BLOCKED" "BLOCKED $r-rd api model" "$STATE/EVENTS.log"
+done
+
+echo "結果：$pass 通過，$fail 失敗，$skip 略過"
+[ "$fail" -eq 0 ]

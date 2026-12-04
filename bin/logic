@@ -4,21 +4,23 @@
 #   bin/logic <proj|-> <slug> <模型> <effort> [輪次=1] [專案目錄名...]
 #   LOGIC_ENGINE=claude bin/logic …        # 改用 claude（預設 codex）
 #   LOGIC_ENGINE=claude-<帳號> bin/logic …      # 指定 claude 帳號（$HOME/.claude-<帳號>）
+#   LOGIC_ENGINE=agy bin/logic …           # 改用 agy（<模型> 不帶 effort 後綴）
 #
-# - 引擎由 LOGIC_ENGINE 決定（codex｜claude｜claude-<帳號>，預設 codex），兩種都不會出現核准畫面：
-#   - codex：codex exec -s read-only，由 OS 沙箱保證唯讀。
-#   - claude：claude -p --restricted --tools Read,Grep,Glob，在工作目錄執行；沒有寫檔與執行指令的工具，
-#     檔案工具限在工作目錄、TEAM_STATE、TEAM_ROOT。不能跑 git log／show／blame，需要時列進「待 lead 代查的資料」。
+# - 引擎由 LOGIC_ENGINE 決定（codex｜claude｜claude-<帳號>｜agy，預設 codex），都不會出現核准畫面，也都能跑唯讀 git：
+#   - codex：codex exec -s read-only，由它自己的 OS 沙箱保證唯讀。
+#   - claude、agy：在 pasta＋bwrap 的唯讀沙箱裡執行，開放 shell。保證範圍與限制見 _lib.sh「唯讀角色的 OS 沙箱」。
+#   - 沙箱不可用時（缺 bwrap／pasta、namespace 被關、試跑失敗，macOS 一律如此）：agy 拒絕執行；
+#     claude 印警告後退回 --tools Read,Grep,Glob，不能跑 git，需要時列進「待 lead 代查的資料」。
 # - <proj> 寫問題涉及的專案簡稱；跨多個專案或不屬單一專案寫「-」。
 # - 專案目錄名（$PROJ_ROOT 底下）為選填；要指定專案目錄名時，[輪次] 不可省略（必須是不含前導零的正整數）：
 #   - 省略專案目錄名且 <proj> 非「-」：自動檢查 $PROJ_ROOT/<proj> 作為單一專案目錄。
 #   - 省略專案目錄名且 <proj> 為「-」：以 $PROJ_ROOT 為工作目錄，依問題書範圍查核。
-#   - 指定 1 個專案目錄名：以 -C "$PROJ_ROOT/<目錄名>" 執行。
-#   - 指定多個專案目錄名：以 -C "$PROJ_ROOT" 執行，並在 prompt 列出所有目標專案絕對路徑。
-# - 不使用 --add-dir（-s read-only 已可唯讀存取檔案系統，--add-dir 用於寫入授權），
+#   - 指定 1 個專案目錄名：以 $PROJ_ROOT/<目錄名> 為工作目錄。
+#   - 指定多個專案目錄名：以 $PROJ_ROOT 為工作目錄，並在 prompt 列出所有目標專案絕對路徑。
+# - codex 不使用 --add-dir（-s read-only 已可唯讀存取檔案系統，--add-dir 用於寫入授權），
 #   工作目錄不在 git repo 內時自動加 --skip-git-repo-check。
-# - 每次查核都是全新的 codex（第 2 輪起會先讀前幾輪報告），由沙箱保證唯讀、不會出現核准畫面。
-# - 報告取自 codex 的最後回覆（-o）：第 1 輪建立 handoff/logic-<slug>.md，第 2 輪起 append 到同一檔。
+# - 每次查核都是全新的實例（第 2 輪起會先讀前幾輪報告）。
+# - 報告取自引擎的最後回覆：第 1 輪建立 handoff/logic-<slug>.md，第 2 輪起 append 到同一檔。
 # - 結束後代寫 EVENTS.log：DONE logic-rd[@<ws>] <proj> <slug> handoff/logic-<slug>.md <摘要>；失敗寫 BLOCKED。
 # - 完整輸出存在 $LOGS/logic-<slug>-r<N>.log。
 # - 可用於派工前，不要求 tasks/<proj>-<slug>.md 或工作區指紋（fp）。
@@ -44,24 +46,14 @@ esac
 engine="${LOGIC_ENGINE:-codex}"
 claude_dir=""
 case "$engine" in
-  codex) ;;
+  codex|agy) ;;
   *)
-    is_claude_engine "$engine" || die "LOGIC_ENGINE 只能是 codex、claude 或 claude-<帳號>：$engine"
+    is_claude_engine "$engine" || die "LOGIC_ENGINE 只能是 codex、claude、claude-<帳號> 或 agy：$engine"
     claude_dir="$(claude_config_dir "$(claude_account "$engine")")"
     engine=claude
     ;;
 esac
 if [ -n "$claude_dir" ]; then export CLAUDE_CONFIG_DIR="$claude_dir"; fi
-# claude 額外可讀的目錄（AGENT_READ_DIRS）；它只有 Read/Grep/Glob，不必另外 deny
-read_args=()
-if [ "$engine" = claude ]; then
-  dirs_out="$(agent_read_dirs)" || exit 1
-  while IFS= read -r d; do
-    [ -z "$d" ] || read_args+=(--add-dir "$d")
-  done <<EOF
-$dirs_out
-EOF
-fi
 [ -n "$model" ] || die "未指定模型（必須先問使用者，不可省略）"
 check_effort "$engine" "$effort"
 
@@ -77,6 +69,7 @@ esac
 dir_count=0
 first_dir=""
 target_lines=""
+target_dirs=()
 
 add_dir() {
   local d="$1"
@@ -88,6 +81,7 @@ add_dir() {
   [ -n "$first_dir" ] || first_dir="$d"
   target_lines="${target_lines}  - $PROJ_ROOT/$d
 "
+  target_dirs+=("$PROJ_ROOT/$d")
 }
 
 if [ $# -gt 0 ]; then
@@ -114,8 +108,6 @@ log_rel="${log#$TEAM_STATE/}"
 [ -f "$task" ]      || die "找不到問題書：$task"
 if [ "$engine" = codex ]; then
   command -v "$CODEX_BIN" >/dev/null || die "找不到 codex：$CODEX_BIN"
-else
-  command -v "$CLAUDE_BIN" >/dev/null || die "找不到 claude：$CLAUDE_BIN"
 fi
 
 if [ "$round" -eq 1 ]; then
@@ -148,7 +140,13 @@ if [ "$round" -gt 1 ]; then
 fi
 
 engine_line=""
-if [ "$engine" = claude ]; then
+if [ "$engine" != codex ]; then
+  ro_engine_prepare "$engine" "$model" "$effort" "$exec_cwd" ${target_dirs[@]+"${target_dirs[@]}"}
+fi
+if [ ${#RO_SANDBOX[@]} -gt 0 ]; then
+  engine_line="$RO_SHELL_LINE
+"
+elif [ "$engine" = claude ]; then   # 退回模式
   engine_line="你沒有 shell，只能用 Read／Grep／Glob 讀檔，不能執行 git log／show／blame；需要 git 歷史才能判定時，列進「待 lead 代查的資料」。
 "
 fi
@@ -182,12 +180,8 @@ echo "邏輯查核中：$proj $slug 第 $round 問（引擎 ${engine}，模型 $
 
 vpane="$(viewer_open "logic-rd · r$round" "$log" "$exec_cwd" || true)"
 set +e
-if [ "$engine" = claude ]; then
-  # 只給 Read/Grep/Glob，prompt 放在 -- 之後，以免被 --add-dir 吃掉。
-  (cd "$exec_cwd" &&
-    "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --restricted --tools Read,Grep,Glob \
-      --strict-mcp-config --permission-prompts none --no-session-persistence \
-      --add-dir "$TEAM_STATE" --add-dir "$TEAM_ROOT" ${read_args[@]+"${read_args[@]}"} -- "$prompt") </dev/null >"$out" 2>"$log"
+if [ "$engine" != codex ]; then
+  ro_engine_run "$engine" "$model" "$effort" "$exec_cwd" "$prompt" >"$out" 2>"$log"
 elif [ "$need_skip_git" = 1 ]; then
   "$CODEX_BIN" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only --skip-git-repo-check -C "$exec_cwd" -o "$out" "$prompt" </dev/null >"$log" 2>&1
 else
@@ -197,6 +191,9 @@ rc=$?
 set -e
 viewer_close "$vpane"
 
+if [ "$engine" = agy ] && grep -Eq -- "$AGY_FALLBACK_PATTERN" "$log"; then
+  blocked "agy 沒有使用指定的 ${model} / ${effort}，結果作廢，見 $log_rel"
+fi
 if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
   blocked "$engine 查核失敗 rc=${rc}，見 $log_rel"
 fi

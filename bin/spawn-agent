@@ -60,17 +60,7 @@ command -v "$engine_bin" >/dev/null || die "找不到 ${engine} 執行檔：$eng
 if [ "$engine" = agy ]; then
   # 啟動前先確認 hook 已註冊，避免開了 pane 才秒退
   need_agy_hook
-  # agy 遇到不存在的模型或不相容的 effort 不會退出，而是換成別的模型繼續跑，所以啟動前先查清單
-  agy_models_raw="$("$AGY_BIN" models 2>/dev/null)" ||
-    die "agy models 失敗（未登入？請先執行 $AGY_BIN 登入）"
-  agy_models="$(printf '%s\n' "$agy_models_raw" | awk '{print $1}')"
-  if ! printf '%s\n' "$agy_models" | grep -qxF -- "${model}-${effort}"; then
-    hint="$(printf '%s\n' "$agy_models" | grep -E -- '-(low|medium|high|xhigh|max)$' |
-      sed -E 's/-(low|medium|high|xhigh|max)$/ \1/' |
-      awk '{e[$1]=e[$1] (e[$1]?"/":"") $2} END{for (m in e) print "  " m "：" e[m]}' | sort || true)"
-    die "agy 沒有 ${model} 的 ${effort} 版本（模型名稱不要帶 effort）。可用的組合：
-$hint"
-  fi
+  check_agy_model "$model" "$effort"
 fi
 
 other="$(role_live_elsewhere "$agent")"

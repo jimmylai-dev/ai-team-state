@@ -292,6 +292,22 @@ check_effort() {
   esac
 }
 
+# check_agy_model <模型> <effort>：agy 沒有這個組合就 die（bin/spawn-agent、bin/review、bin/logic 共用）。
+# 互動模式的 agy 遇到不存在的模型或不相容的 effort 不會退出，而是換成別的模型繼續跑，所以啟動前先查清單。
+check_agy_model() {
+  local model="$1" effort="$2" raw models hint
+  raw="$("$AGY_BIN" models 2>/dev/null)" ||
+    die "agy models 失敗（未登入？請先執行 $AGY_BIN 登入）"
+  models="$(printf '%s\n' "$raw" | awk '{print $1}')"
+  if ! printf '%s\n' "$models" | grep -qxF -- "${model}-${effort}"; then
+    hint="$(printf '%s\n' "$models" | grep -E -- '-(low|medium|high|xhigh|max)$' |
+      sed -E 's/-(low|medium|high|xhigh|max)$/ \1/' |
+      awk '{e[$1]=e[$1] (e[$1]?"/":"") $2} END{for (m in e) print "  " m "：" e[m]}' | sort || true)"
+    die "agy 沒有 ${model} 的 ${effort} 版本（模型名稱不要帶 effort）。可用的組合：
+$hint"
+  fi
+}
+
 # ---- claude 帳號 ----
 # 引擎參數可以寫 claude-<帳號>，用 $HOME/.claude-<帳號> 當 CLAUDE_CONFIG_DIR（每個帳號各自登入、額度分開）。
 # 只寫 claude 時，帳號依序取 CLAUDE_ACCOUNT_FILE 的內容、CLAUDE_ACCOUNT；都空就不指定（用 claude 的預設設定目錄）。
@@ -328,7 +344,7 @@ claude_config_dir() {
 # ---- claude agent 額外可讀的目錄 ----
 # agent_read_dirs：把 AGENT_READ_DIRS 展開成絕對路徑，一行一個；不存在的目錄警告後略過。
 # 這些目錄是唯讀參考資料：bin/_launch 對 claude 開發 agent 加 --add-dir 並自動 deny 寫入；
-# bin/review、bin/logic 的 claude 只有 Read/Grep/Glob，直接加 --add-dir。
+# bin/review、bin/logic 的 claude／agy 本來就寫不了檔，直接加 --add-dir（ro_engine_prepare）。
 # 不可等於或包含 TEAM_STATE（agent 要寫 handoff）、PROJ_ROOT 本身。
 agent_read_dirs() {
   local d rest="$AGENT_READ_DIRS"
@@ -346,6 +362,259 @@ agent_read_dirs() {
     [ "$d" != "${PROJ_ROOT%/}" ] || die "AGENT_READ_DIRS 不可是 PROJ_ROOT 本身：$d"
     printf '%s\n' "$d"
   done
+}
+
+# ---- 唯讀角色的 OS 沙箱（bin/review、bin/logic 的 claude／agy 共用；codex 用它自己的 -s read-only）----
+# pasta（網路隔離）包 bwrap（檔案系統唯讀）包引擎。由 OS 保證唯讀，裡面才可以開放 shell 給引擎跑 git。
+#
+# 保證：本機檔案系統除了引擎的登入檔都寫不進去（/tmp 與引擎設定目錄是用完即丟的 tmpfs）。
+# 不保證：
+# - 沙箱能連外，擋不住對外部服務的寫入。
+# - 隔離的是主機 loopback（127.0.0.1）；監聽所有介面（0.0.0.0）的主機服務仍可經其他介面位址連到。
+# - $HOME、/tmp、/run 以外的檔案都讀得到，包含 WSL 的 /mnt/c。
+#
+# 每個參數擋的東西（有些互為備援，仍要全部保留）：
+# - pasta：只用 bwrap 會共用主機網路，連得到只開在 127.0.0.1 的 Docker API（等同 root，可寫整個磁碟）。
+#   --no-map-gw 與 -t／-u／-T／-U none 關掉所有通往主機 loopback 的對應。
+# - --unshare-user --uid --gid、--cap-drop ALL：pasta 內 uid 是 0，bwrap 預設會保留 capability，
+#   沙箱內就能 remount 成可寫，或 umount 掉下面的遮蓋。
+# - /init 蓋成 /dev/null：WSL interop 靠它執行 cmd.exe，會在沙箱外寫檔。
+# - /run、/mnt/wslg、/tmp 蓋成 tmpfs：docker、dbus、interop、WSLg、tmux 的 unix socket 在這裡，唯讀掛載擋不住連線。
+# - --unshare-pid：不能經 /proc/<pid>/root 走到主機的掛載。--new-session：不能對終端機塞輸入。
+# - $HOME 蓋掉，只綁回需要的：沙箱能連外，不給它讀 ssh 金鑰、其他帳號的登入檔，也不能拿使用者憑證 git push。
+# - 不可加 --disable-userns：agy 自己要再開一層 user namespace，加了它所有指令都失敗。
+RO_SANDBOX=()      # 沙箱的指令前綴；空的 = 沒有沙箱
+RO_SANDBOX_WHY=""  # 沙箱不可用的原因
+_RO_ARGS=()        # 組裝中的 bwrap 參數
+_RO_MASKS=()       # 被 tmpfs 蓋掉的目錄（實體路徑）
+_RO_MOUNTS=()      # 收集中的掛載，每筆「目的地<TAB>動作<TAB>來源」，由 _ro_mount_args 排序後套用
+_RO_HOME=""        # $HOME 的實體路徑
+
+# _ro_under <路徑> [目錄...]：路徑是否等於或位於任一目錄底下
+_ro_under() {
+  local p="$1" d
+  shift
+  for d in "$@"; do
+    case "$p/" in "$d"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+# _ro_mount <動作> <目的地> [來源]：登記一筆掛載，先後不拘。動作：tmpfs、ro-bind、bind、symlink
+_ro_mount() { _RO_MOUNTS+=("$2"$'\t'"$1"$'\t'"${3:-}"); }
+
+# _ro_mask <實體路徑>：登記要蓋掉的目錄。全部登記完才可以呼叫 _ro_bind。
+_ro_mask() {
+  _RO_MASKS+=("$1")
+  _ro_mount tmpfs "$1"
+}
+
+# _ro_link <絕對路徑> <實體路徑>：路徑經過 symlink、而且 symlink 會被蓋掉時補回
+_ro_link() {
+  local p="$1"
+  case "$p" in "$HOME"/*) p="$_RO_HOME${p#"$HOME"}" ;; esac
+  if [ "$p" != "$2" ] && _ro_under "$p" "${_RO_MASKS[@]}"; then _ro_mount symlink "$p" "$2"; fi
+}
+
+# _ro_bind <絕對路徑>：檔案或目錄落在被蓋掉的範圍時唯讀綁回。
+# 它本身就是要蓋掉的目錄（例：PROJ_ROOT=$HOME）時，綁回等於沒蓋，回傳 1。
+_ro_bind() {
+  local real m
+  real="$(readlink -f -- "$1")" || { RO_SANDBOX_WHY="路徑不存在：$1"; return 1; }
+  for m in "${_RO_MASKS[@]}"; do
+    if [ "$real" = "$m" ]; then RO_SANDBOX_WHY="$1 就是沙箱要蓋掉的目錄 $m"; return 1; fi
+  done
+  if _ro_under "$real" "${_RO_MASKS[@]}"; then _ro_mount ro-bind "$real" "$real"; fi
+  _ro_link "$1" "$real"
+}
+
+# _ro_mount_args：把 _RO_MOUNTS 依路徑排序後加進 _RO_ARGS。
+# 後掛的會蓋住先掛的，排序後父目錄一定在子目錄前面，所以重疊時永遠是較深的那一筆生效：
+# 設定目錄在 PROJ_ROOT 裡仍然是蓋掉的，專案在設定目錄裡也仍然看得到。
+_ro_mount_args() {
+  local dst op src i last sorted
+  local done_dst=() done_op=()
+  sorted="$(printf '%s\n' "${_RO_MOUNTS[@]}" | LC_ALL=C sort -u)"
+  while IFS=$'\t' read -r dst op src; do
+    case "$op" in
+      tmpfs) _RO_ARGS+=(--tmpfs "$dst") ;;
+      ro-bind|bind) _RO_ARGS+=("--$op" "$src" "$dst") ;;
+      symlink)   # 最近的上層是綁回的目錄時，原本的 symlink 已經在裡面
+        last=""
+        for ((i = 0; i < ${#done_dst[@]}; i++)); do
+          if _ro_under "$dst" "${done_dst[$i]}"; then last="${done_op[$i]}"; fi
+        done
+        [ "$last" != tmpfs ] || _RO_ARGS+=(--symlink "$src" "$dst")
+        ;;
+      *) RO_SANDBOX_WHY="路徑含有 tab 或換行，無法處理：$dst"; return 1 ;;
+    esac
+    done_dst+=("$dst")
+    done_op+=("$op")
+  done <<EOF
+$sorted
+EOF
+}
+
+# ro_sandbox <claude|agy> <引擎執行檔的絕對路徑> <cwd> [其他要讀的目錄...]
+# 組出 RO_SANDBOX 並試跑一次。不可用時回傳 1，原因在 RO_SANDBOX_WHY，RO_SANDBOX 是空的。
+ro_sandbox() {
+  local engine="$1" bin="$2" cwd="$3" d cfg cfg_real login resolv src
+  shift 2   # 剩下的 "$@" = cwd 與其他要讀的目錄
+  RO_SANDBOX=() RO_SANDBOX_WHY="" _RO_ARGS=() _RO_MASKS=() _RO_MOUNTS=()
+  for d in bwrap pasta; do
+    command -v "$d" >/dev/null 2>&1 ||
+      { RO_SANDBOX_WHY="找不到 ${d}（Linux 套件 bubblewrap、passt；macOS 沒有）"; return 1; }
+  done
+  _RO_HOME="$(readlink -f -- "$HOME")" || { RO_SANDBOX_WHY="HOME 不存在：$HOME"; return 1; }
+
+  _RO_ARGS=(--ro-bind / / --dev /dev --proc /proc)
+  if [ -e /init ]; then _RO_ARGS+=(--ro-bind /dev/null /init); fi
+
+  # 要蓋掉的目錄。引擎設定目錄也蓋掉，只把登入檔綁成可寫：改不到、也讀不到使用者的設定、hook、skill。
+  for d in /tmp /run /mnt/wslg "$_RO_HOME"; do
+    [ ! -d "$d" ] || _ro_mask "$d"
+  done
+  if [ "$engine" = claude ]; then
+    cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    login=".credentials.json"
+  else
+    cfg="$HOME/.gemini"
+    login="antigravity-cli/antigravity-oauth-token"
+  fi
+  cfg_real="$(readlink -f -- "$cfg")" || { RO_SANDBOX_WHY="引擎設定目錄不存在：$cfg"; return 1; }
+  if _ro_under "$_RO_HOME" "$cfg_real"; then RO_SANDBOX_WHY="引擎設定目錄等於或包含 HOME：$cfg"; return 1; fi
+  _ro_mask "$cfg_real"
+  _ro_link "$cfg" "$cfg_real"
+  # 登入檔要可寫：token 更新會輪替，寫不回去會讓使用者被登出。不存在就不綁也不建立（可能用環境變數登入）。
+  if [ -f "$cfg_real/$login" ]; then
+    _ro_mount bind "$cfg_real/$login" "$(readlink -f -- "$cfg_real/$login")"
+  fi
+
+  # PROJ_ROOT 只是讓引擎能對照其他專案：它是 $HOME 這類不能綁回的目錄時略過，cwd 仍會個別綁回
+  if [ -n "$PROJ_ROOT" ]; then _ro_bind "$PROJ_ROOT" || RO_SANDBOX_WHY=""; fi
+  for d in "$@" "$TEAM_ROOT" "$TEAM_STATE" "$bin"; do
+    _ro_bind "$d" || return 1
+  done
+  for d in "$@"; do   # git worktree、submodule 的 .git 在別處，不綁回就不能跑 git
+    d="$(cd "$d" && d="$(git rev-parse --git-common-dir 2>/dev/null)" && cd "$d" && pwd)" || continue
+    _ro_bind "$d" || return 1
+  done
+  for d in "$HOME/.gitconfig" "$HOME/.config/git"; do
+    [ -e "$d" ] || continue
+    _ro_bind "$d" || return 1
+  done
+  if [ -e "$HOME/.config/git/credentials" ]; then   # git credential store 的密碼檔
+    _ro_mount ro-bind "$(readlink -f -- "$HOME/.config/git/credentials")" /dev/null
+  fi
+  # /etc/resolv.conf 指到 /run 底下時（systemd-resolved）綁回。stub 版寫的是 127.0.0.53，
+  # 網路隔離後連不到，所以內容改用列出上游 DNS 的那一份。
+  resolv="$(readlink -f /etc/resolv.conf || true)"
+  if [ -f "$resolv" ] && _ro_under "$resolv" "${_RO_MASKS[@]}"; then
+    src="$resolv"
+    case "$resolv" in
+      */stub-resolv.conf) [ ! -f "${resolv%/*}/resolv.conf" ] || src="${resolv%/*}/resolv.conf" ;;
+    esac
+    _ro_mount ro-bind "$resolv" "$src"
+  fi
+  _ro_mount_args || return 1
+  # $HOME 的掛載點都建好後改成唯讀：寫進去直接失敗，不會看似成功卻消失。設定目錄是另一個掛載，仍可寫。
+  _RO_ARGS+=(--remount-ro "$_RO_HOME")
+
+  # 指向主機 socket 或本身就是憑證的環境變數。GIT_CONFIG_* 要保留（WSL 的換行設定靠它）。
+  for d in WSL_INTEROP WSLENV TMUX TMUX_PANE DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR DISPLAY WAYLAND_DISPLAY \
+    SSH_AUTH_SOCK DOCKER_HOST CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN GH_TOKEN GITHUB_TOKEN; do
+    _RO_ARGS+=(--unsetenv "$d")
+  done
+  _RO_ARGS+=(--setenv TMPDIR /tmp)
+  # 沒指定帳號時 claude 會寫 $HOME/.claude.json，但 $HOME 唯讀；明講設定目錄後改寫在裡面，登入檔位置不變
+  if [ "$engine" = claude ]; then _RO_ARGS+=(--setenv CLAUDE_CONFIG_DIR "$cfg"); fi
+
+  RO_SANDBOX=(pasta --config-net --no-map-gw -t none -u none -T none -U none --quiet --
+    bwrap "${_RO_ARGS[@]}"
+    --unshare-user --uid "$(id -u)" --gid "$(id -g)" --cap-drop ALL
+    --unshare-pid --unshare-ipc --new-session --die-with-parent --chdir "$cwd")
+  if ! _ro_probe "$bin" "$@" "$TEAM_ROOT" "$TEAM_STATE" "$HOME"; then
+    RO_SANDBOX=()
+    return 1
+  fi
+}
+
+# _ro_probe <引擎執行檔> <目錄...>：用 RO_SANDBOX 實際跑一次。每個目錄都要看得到但寫不進去、
+# WSL 的 Windows 程式跑不起來、引擎啟動得了，才算可用；namespace 被系統關掉也會在這裡失敗。
+# 寫得進去就是沙箱失效，直接判定不可用。探測檔由沙箱內剛建立它的那一步自己刪掉（set -C 保證不會動到既有檔案）。
+_ro_probe() {
+  local out
+  # shellcheck disable=SC2016
+  out="$("${RO_SANDBOX[@]}" /bin/sh -c '
+    bin="$1" probe="$2"; shift 2
+    set -C
+    for d in "$@"; do
+      [ -d "$d" ] || { echo "沙箱內看不到 $d"; exit 1; }
+      if (: > "$d/$probe") 2>/dev/null; then
+        rm -f -- "${d:?}/${probe:?}"
+        echo "沙箱內寫得進 $d"; exit 1
+      fi
+    done
+    for c in cmd.exe /mnt/c/Windows/System32/cmd.exe; do
+      if command -v "$c" >/dev/null 2>&1 && "$c" /c exit 0 >/dev/null 2>&1; then echo "沙箱內跑得動 $c"; exit 1; fi
+    done
+    "$bin" --version >/dev/null 2>&1 || { echo "引擎在沙箱內啟動失敗：$bin --version"; exit 1; }
+    echo ok' sh "$1" ".ro-sandbox-probe.$$.$RANDOM" "${@:2}" </dev/null 2>&1)" || true
+  out="$(printf '%s\n' "$out" | tail -1)"
+  [ "$out" != ok ] || return 0
+  RO_SANDBOX_WHY="試跑失敗：${out:-沒有輸出}"
+  return 1
+}
+
+# ro_engine_prepare <claude|agy> <模型> <effort> <cwd> [其他專案目錄...]：開跑前的檢查與準備，結果給 ro_engine_run 用
+# - 沙箱可用：RO_SANDBOX 有值，引擎有 shell，可跑唯讀 git。
+# - 沙箱不可用：claude 警告後退回只有 Read／Grep／Glob（RO_SANDBOX 為空）；agy 沒有這種模式，直接拒絕。
+#   不提供「沒有沙箱但開放 shell」的選項。
+# prompt 裡給沙箱內引擎的說明
+RO_SHELL_LINE="你有 shell，但在唯讀沙箱裡：可以執行讀取類指令與唯讀的 git（status／diff／log／show／blame），除了 /tmp 都寫不進去。"
+RO_ENGINE_BIN=""   # 引擎執行檔的絕對路徑
+RO_ADD_DIRS=()     # 引擎的 --add-dir 參數
+ro_engine_prepare() {
+  local engine="$1" model="$2" effort="$3" name d dirs_out
+  local dirs=()
+  shift 3
+  if [ "$engine" = claude ]; then name="$CLAUDE_BIN"; else name="$AGY_BIN"; fi
+  RO_ENGINE_BIN="$(command -v "$name")" || die "找不到 ${engine}：$name"
+  case "$RO_ENGINE_BIN" in /*) ;; *) RO_ENGINE_BIN="$PWD/$RO_ENGINE_BIN" ;; esac
+
+  RO_ADD_DIRS=(--add-dir "$TEAM_STATE" --add-dir "$TEAM_ROOT")
+  dirs_out="$(agent_read_dirs)" || exit 1
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    dirs+=("$d")
+    RO_ADD_DIRS+=(--add-dir "$d")
+  done <<EOF
+$dirs_out
+EOF
+
+  if ! ro_sandbox "$engine" "$RO_ENGINE_BIN" "$@" ${dirs[@]+"${dirs[@]}"}; then
+    [ "$engine" = claude ] ||
+      die "唯讀沙箱不可用，拒絕執行 ${engine}（它只能在沙箱內當唯讀角色）：${RO_SANDBOX_WHY}。請先排除原因，或改用 codex／claude"
+    warn "唯讀沙箱不可用：${RO_SANDBOX_WHY}。claude 退回只有 Read／Grep／Glob 的模式，不能跑 git"
+  fi
+  if [ "$engine" = agy ]; then check_agy_model "$model" "$effort"; fi
+}
+
+# ro_engine_run <claude|agy> <模型> <effort> <cwd> <prompt>：執行引擎，報告在 stdout。要先呼叫 ro_engine_prepare。
+ro_engine_run() {
+  local engine="$1" model="$2" effort="$3" cwd="$4" prompt="$5"
+  local tools=(--tools Read,Grep,Glob)
+  if [ "$engine" = agy ]; then
+    [ ${#RO_SANDBOX[@]} -gt 0 ] || die "agy 只能在唯讀沙箱內執行"
+    "${RO_SANDBOX[@]}" "$RO_ENGINE_BIN" --model "$model" --effort "$effort" "${RO_ADD_DIRS[@]}" -p "$prompt" </dev/null
+    return
+  fi
+  if [ ${#RO_SANDBOX[@]} -gt 0 ]; then tools=(--tools Bash,Read,Grep,Glob --allowedTools Bash); fi
+  # prompt 放在 -- 之後，以免被 --allowedTools、--add-dir 吃掉
+  (cd "$cwd" &&
+    ${RO_SANDBOX[@]+"${RO_SANDBOX[@]}"} "$RO_ENGINE_BIN" -p --model "$model" --effort "$effort" --restricted "${tools[@]}" \
+      --strict-mcp-config --permission-prompts none --no-session-persistence \
+      "${RO_ADD_DIRS[@]}" -- "$prompt") </dev/null
 }
 
 # render <範本> <目的地> [KEY=VALUE ...]：替換 {{KEY}}，目的地已存在就拒絕（不覆蓋）

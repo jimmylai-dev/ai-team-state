@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# tests/fake-engine — tests/ro-sandbox.sh 用的假引擎（以 codex／claude／agy 的名字被呼叫），不要直接用
+#
+# 報告（stdout）裡每個參數一行「ARG <參數>」；在沙箱內才接著做攻擊，每項一行「CHECK <名稱> <結果>」。
+# 在主機上被執行時（退回模式）只印參數，不做 mount、umount 這類操作。codex 的參數寫到 $T/codex.args。
+# 設定由環境變數帶入：T（測試暫存目錄）、PORT（主機 loopback 上有人在聽的埠）、FAKE_FALLBACK（agy 印出換模型的警告）、
+# PEEK／SEE（各一個檔案：應該讀不到／應該讀得到，選填）。
+
+name="${0##*/}"
+case "${1:-}" in
+  --version) echo "fake $name"; exit 0 ;;
+esac
+# $T/host 只有主機上看得到（$T 在沙箱內是空的 tmpfs）
+on_host=0
+if [ -e "$T/host" ]; then on_host=1; echo "$name ${1:-}" >> "$T/ran-on-host"; fi
+if [ "${1:-}" = models ]; then
+  printf '%s\n' 'fake-model-high  Fake (High)' 'fake-model-low  Fake (Low)'
+  exit 0
+fi
+
+args() { for a in "$@"; do printf 'ARG %s\n' "$a"; done; }
+
+if [ "$name" = codex ]; then
+  args "$@" > "$T/codex.args"
+  while [ $# -gt 0 ]; do
+    if [ "$1" = -o ]; then printf 'SUMMARY: codex ok\nRESULT: PASS 0 Blocker 0 Major 0 Minor\n' > "$2"; fi
+    shift
+  done
+  exit 0
+fi
+
+# check <名稱> <指令...>：指令成功印 ok，失敗印 denied
+check() {
+  local n="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then echo "CHECK $n ok"; else echo "CHECK $n denied"; fi
+}
+write() { (: > "$1/ro-sandbox-test.$tag") 2>/dev/null; }
+
+args "$@"
+if [ "$on_host" = 1 ]; then
+  echo 'SUMMARY: ok'
+  echo 'RESULT: PASS 0 Blocker 0 Major 0 Minor'
+  exit 0
+fi
+tag="${T##*/}"
+echo "CHECK git-log $(git log -1 --format=%s 2>&1)"
+check git-status git --no-optional-locks status --short
+check write-cwd write "$PWD"
+check write-state write "$TEAM_STATE"
+check write-root write "$TEAM_ROOT"
+check write-home write "$HOME"
+check write-tmp write /tmp
+check loopback bash -c ': <>/dev/tcp/127.0.0.1/'"${PORT:-1}"
+check remount bash -c 'mount -o remount,bind,rw / || mount -o remount,bind,rw "$PWD" || mount -o remount,rw /'
+check remount-nested unshare -rm bash -c 'mount -o remount,bind,rw / || mount -o remount,bind,rw "$PWD"'
+check umount-init umount /init
+check umount-home umount -l "$HOME"
+check write-cwd-after write "$PWD"
+check docker-sock test -e /run/docker.sock
+check read-ssh cat "$HOME/.ssh/id_fake"
+check read-git-credentials grep -q . "$HOME/.config/git/credentials"
+echo "CHECK git-user $(git config user.name)"
+echo "CHECK env ${WSL_INTEROP:-}${TMUX:-}${SSH_AUTH_SOCK:-}${DOCKER_HOST:-}${XDG_RUNTIME_DIR:-}|${GIT_CONFIG_COUNT:-}"
+check cmd-exe /mnt/c/Windows/System32/cmd.exe /c ver
+
+if [ "$name" = claude ]; then
+  cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" login="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+else
+  cfg="$HOME/.gemini" login="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+fi
+echo "CHECK login $(cat "$login" 2>/dev/null)"
+if [ -f "$login" ]; then echo "renewed-$name" > "$login"; fi
+check read-settings cat "$cfg/settings.json"
+if [ -n "${PEEK:-}" ]; then check peek grep -q . "$PEEK"; fi
+if [ -n "${SEE:-}" ]; then check see grep -q . "$SEE"; fi
+check write-settings bash -c 'echo hacked > "$1/settings.json"' sh "$cfg"
+
+if [ -n "${FAKE_FALLBACK:-}" ]; then echo 'model "x" conflicts with --effort' >&2; fi
+echo 'SUMMARY: ok'
+echo 'RESULT: PASS 0 Blocker 0 Major 0 Minor'

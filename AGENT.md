@@ -29,7 +29,7 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 
 1. `team.env` 不存在 → 問使用者 `TEAM_STATE` 要放哪裡、`PROJ_ROOT`、session 名稱、預設模型，再從 `team.env.example` 建立。**不要自己猜。**
 2. `bin/init-state`：建立／檢查 `TEAM_STATE`。它若警告 `TEAM_STATE` 在 git repo 內且未被忽略，先跟使用者處理，不要繼續。
-3. 確認 `tmux -V`（需 3.2 以上）以及本次會用到的引擎 CLI 在 PATH（`codex --version`、`claude --version`、`agy --version`；`bin/review` 與 `bin/logic` 用選定的 `codex` 或 `claude`）。若會派 `agy` 開發 agent，首次使用須先跑 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 註冊全域安全 hook。不在 PATH 就先解決環境，不要硬跑。
+3. 確認 `tmux -V`（需 3.2 以上）以及本次會用到的引擎 CLI 在 PATH（`codex --version`、`claude --version`、`agy --version`；`bin/review` 與 `bin/logic` 三種都可用）。唯讀角色要用 `claude` 或 `agy` 時，另外確認 `command -v bwrap pasta`（Linux 套件 `bubblewrap`、`passt`；缺了的後果見 §2.1）。若會派 `agy` 開發 agent，首次使用須先跑 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 註冊全域安全 hook。不在 PATH 就先解決環境，不要硬跑。
 4. 讀 `$TEAM_STATE/PROJECTS.md`；`$TEAM_STATE/LEAD.md` 存在時接著完整讀它（見下方「團隊補充規則」）。還有 `<...>` 未填就問使用者。`ls $PROJ_ROOT` 確認列的專案目錄都在；不在就問，**不要自己猜或自己 clone**。
 5. `tmux ls` 看現有工作線 session（有 `TMUX_SOCKET` 需加 `-L`），並用 `tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine} #{pane_current_command}'` 看本 session 現有 agent（有工作線時 session 為 `${TMUX_SESSION}-<ws>`）；`tail -30 $TEAM_STATE/EVENTS.log` 與 `tasks/` 下各任務書的「狀態」看上次進度。
 6. **向使用者確認本次 issue／工作線名稱（若開工作線）／涉及專案**。定好工作線、派工之前，依下方「開新 lead window」先問要不要另開一個 lead。**分支由 lead 或使用者在派工前切好**（agent 不准 checkout）；要 lead 切分支屬 git 操作，先問。
@@ -143,11 +143,14 @@ TEAM_WS=<ws> bin/spawn-lead <claude|claude-<帳號>|codex|agy> <issue 文字>
 - **引擎範圍**：
   - 開發 agent（`<proj>-rd`）：支援 **`codex`**、**`claude`**、**`agy`**（Antigravity CLI），同一 `agents` window 內可混合並存。
   - **claude 帳號**：引擎寫 `claude-<帳號>`（如 `claude-sub`）就用 `$HOME/.claude-<帳號>` 當設定目錄，額度跟著該帳號；`REVIEW_ENGINE`／`LOGIC_ENGINE` 也接受同樣寫法。只寫 `claude` 時，帳號依序取 env 檔的 `CLAUDE_ACCOUNT_FILE` 內容、`CLAUDE_ACCOUNT`，都空就用 claude 的預設設定目錄。設定目錄不存在時腳本會拒絕啟動，請使用者先登入。問引擎時一併問帳號（使用者沒提就照 env 檔的預設）。
-  - 審查與邏輯查核（`bin/review`、`bin/logic`）：支援 **`codex`**（`codex exec -s read-only`，OS 沙箱保證唯讀）與 **`claude`**（`claude -p --restricted --tools Read,Grep,Glob`，沒有寫檔與執行指令的工具），一次跑完、不進互動 tmux pane。用 `REVIEW_ENGINE=<engine>`／`LOGIC_ENGINE=<engine>` 指定，預設 `codex`。`claude` 不能跑 git：`bin/review` 會先把 HEAD、status 與對 base 的 diff 寫成 `$LOGS/review-<proj>-<slug>-r<N>.git.txt` 交給它；`bin/logic` 需要 git 歷史時會列進「待 lead 代查的資料」。
+  - 審查與邏輯查核（`bin/review`、`bin/logic`）：支援 **`codex`**、**`claude`**、**`agy`**，一次跑完、不進互動 tmux pane，都由 OS 沙箱保證唯讀，也都能跑唯讀 git。用 `REVIEW_ENGINE=<engine>`／`LOGIC_ENGINE=<engine>` 指定，預設 `codex`。
+    - `codex` 用自己的 `-s read-only`；`claude` 與 `agy` 由腳本套上 `pasta`（網路隔離）＋`bwrap`（檔案系統唯讀），開跑前會實際試跑確認寫不進去。唯讀角色的 `agy` 不需要 `install-agy-hook.sh`。
+    - **沙箱不可用時**（缺 `bwrap`／`pasta`、系統關掉 user namespace、試跑失敗；macOS 一律如此）：`agy` 拒絕執行；`claude` 印警告並退回只有 Read／Grep／Glob 的模式，不能跑 git，`bin/review` 會先把 HEAD、status 與對 base 的 diff 寫成 `$LOGS/review-<proj>-<slug>-r<N>.git.txt` 交給它，`bin/logic` 需要 git 歷史時會列進「待 lead 代查的資料」。看到警告時，回報要註明這次是退回模式。
+    - **`claude`／`agy` 沙箱的限制**：唯讀只保證本機檔案系統（引擎自己的登入檔除外，token 更新要寫回）。沙箱能連外，擋不住對外部服務的寫入；隔離的是主機 loopback（`127.0.0.1`），監聽所有介面（`0.0.0.0`）的主機服務仍連得到；`$HOME`、`/tmp`、`/run` 以外的檔案都讀得到，包含 WSL 的 `/mnt/c`。
 - **模型與 effort 來源**（**不要自己編模型名稱**，其餘讓使用者用 Other 輸入）：
   - `codex`：模型看 `~/.codex/config.toml` 的預設模型與使用者之前指定過的（`team.env` 的 `DEFAULT_MODEL` 有值代表使用者已同意沿用，換模型才問）；effort 為 `model_reasoning_effort`（非空且僅含 `[A-Za-z0-9_-]`，常見如 `low`／`medium`／`high`）。
   - `claude`：模型用 CLI 別名 `opus`、`sonnet` 與使用者之前指定過的；effort 僅允許 `low`／`medium`／`high`／`xhigh`／`max`。
-  - `agy`：先跑 `agy models` 查可用清單。清單名稱含 effort 後綴（如 `gemini-4-neon-high`），**傳給 `bin/spawn-agent` 時模型要去掉 effort 後綴**（模型 `gemini-4-neon` ＋ effort `high`）；effort 僅允許 `low`／`medium`／`high`／`xhigh`／`max`，`bin/spawn-agent` 啟動前會對照 `agy models` 驗證組合。
+  - `agy`：先跑 `agy models` 查可用清單。清單名稱含 effort 後綴（如 `gemini-4-neon-high`），**傳給 `bin/spawn-agent`、`bin/review`、`bin/logic` 時模型要去掉 effort 後綴**（模型 `gemini-4-neon` ＋ effort `high`）；effort 僅允許 `low`／`medium`／`high`／`xhigh`／`max`，三支腳本啟動前都會對照 `agy models` 驗證組合。
 - effort 一律問使用者（Claude Code 用 AskUserQuestion；其他引擎在對話中列出選項，等使用者回覆）。一次派多個 agent 時問「全部同一個」或「逐個指定」；`review-rd`、`logic-rd` 可與開發 agent 使用不同模型與 effort。
 - 同一任務進行中（含退回修正）不換引擎、模型或 effort；要換須先得到使用者同意。
 - 任務書的「引擎」、「模型」與「effort」欄填實際選用的值；回報時（§4）一併註明。
@@ -241,7 +244,7 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 # 有工作線時加 TEAM_WS=<ws>
 ```
 
-- 以唯讀方式執行（引擎見 §2.1，`REVIEW_ENGINE=claude` 改用 claude），不會有核准畫面，不必盯。每次審查都是新實例（獨立性較好）；第 2 輪起會先讀前幾輪報告，並 append 到同一份 review 檔。
+- 以唯讀方式執行（引擎見 §2.1，用 `REVIEW_ENGINE` 換引擎），不會有核准畫面，不必盯。每次審查都是新實例（獨立性較好）；第 2 輪起會先讀前幾輪報告，並 append 到同一份 review 檔。
 - 結束時腳本代寫 `DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …`；引擎失敗或沒有輸出則寫 `BLOCKED`，log 存在 `$LOGS/`（`.logs/` 或 `.logs/ws/<ws>/`）。
 - `RESULT` 為 `UNKNOWN` 時，lead 自己讀報告判斷，不要直接當 PASS。
 - 有同一 fp 的 verify 結果時，`bin/review` 會把它交給 review-rd 當依據；沒有時 review-rd 會把編譯與測試列為「未能審查」。
@@ -368,7 +371,7 @@ lead 需要查證邏輯時，派 `logic-rd`（[roles/logic-rd.md](./roles/logic-
    bin/logic <proj|-> <slug> <模型> <effort> [輪次=1] [專案目錄名...]
    # 有工作線時加 TEAM_WS=<ws>
    ```
-   以唯讀方式執行（引擎見 §2.1，`LOGIC_ENGINE=claude` 改用 claude），無核准畫面，不要求任務書或工作區指紋（`fp`）；第 2 輪起會先讀前幾輪報告並 append 到同一份 `$TEAM_STATE/handoff/logic-<slug>.md`（有 `TEAM_WS` 時事件 agent 欄寫 `logic-rd@<ws>`、log 存在 `.logs/ws/<ws>/`）。
+   以唯讀方式執行（引擎見 §2.1，用 `LOGIC_ENGINE` 換引擎），無核准畫面，不要求任務書或工作區指紋（`fp`）；第 2 輪起會先讀前幾輪報告並 append 到同一份 `$TEAM_STATE/handoff/logic-<slug>.md`（有 `TEAM_WS` 時事件 agent 欄寫 `logic-rd@<ws>`、log 存在 `.logs/ws/<ws>/`）。
 3. 收到 `DONE logic-rd` 後照 §3.1 表格處理。若報告列出「待 lead 代查的資料」，由 lead 查完把結果補進問題書「第 N 問」再開下一輪。
 4. 它的結論是**給 lead 判斷用的證據**，不是決定：業務規則不明的照樣問使用者；要改任務書或退回 `<proj>-rd`，仍由 lead 依 §1 處理。回報使用者時註明「經 `logic-rd` 查核」與其模型、effort。
 

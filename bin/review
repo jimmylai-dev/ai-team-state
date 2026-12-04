@@ -4,12 +4,14 @@
 #   bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次=1]
 #   REVIEW_ENGINE=claude bin/review …      # 改用 claude（預設 codex）
 #   REVIEW_ENGINE=claude-<帳號> bin/review …      # 指定 claude 帳號（$HOME/.claude-<帳號>）
+#   REVIEW_ENGINE=agy bin/review …         # 改用 agy（<模型> 不帶 effort 後綴）
 #
-# - 引擎由 REVIEW_ENGINE 決定（codex｜claude｜claude-<帳號>，預設 codex），兩種都不會出現核准畫面：
-#   - codex：codex exec -s read-only，由 OS 沙箱保證唯讀。
-#   - claude：claude -p --restricted --tools Read,Grep,Glob。沒有寫檔與執行指令的工具，
-#     檔案工具限在專案目錄、TEAM_STATE、TEAM_ROOT；不能跑 git，所以由本腳本先把
-#     HEAD、status、對 base 的 diff 寫成 $LOGS/review-<proj>-<slug>-r<N>.git.txt 交給它讀。
+# - 引擎由 REVIEW_ENGINE 決定（codex｜claude｜claude-<帳號>｜agy，預設 codex），都不會出現核准畫面，也都能跑唯讀 git：
+#   - codex：codex exec -s read-only，由它自己的 OS 沙箱保證唯讀。
+#   - claude、agy：在 pasta＋bwrap 的唯讀沙箱裡執行，開放 shell。保證範圍與限制見 _lib.sh「唯讀角色的 OS 沙箱」。
+#   - 沙箱不可用時（缺 bwrap／pasta、namespace 被關、試跑失敗，macOS 一律如此）：agy 拒絕執行；
+#     claude 印警告後退回 --tools Read,Grep,Glob，不能跑 git，所以由本腳本先把 HEAD、status、對 base 的 diff
+#     寫成 $LOGS/review-<proj>-<slug>-r<N>.git.txt 交給它讀。
 # - 每次審查都是全新的實例（第 2 輪起會先讀上一輪報告）。
 # - 報告取自引擎的最後回覆：第 1 輪建立 review 檔，第 2 輪起 append 到同一檔。
 # - 結束後由本腳本代寫 EVENTS.log：DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …；失敗寫 BLOCKED。
@@ -27,24 +29,14 @@ proj="$1" dir="$2" slug="$3" model="$4" effort="$5" round="${6:-1}"
 engine="${REVIEW_ENGINE:-codex}"
 claude_dir=""
 case "$engine" in
-  codex) ;;
+  codex|agy) ;;
   *)
-    is_claude_engine "$engine" || die "REVIEW_ENGINE 只能是 codex、claude 或 claude-<帳號>：$engine"
+    is_claude_engine "$engine" || die "REVIEW_ENGINE 只能是 codex、claude、claude-<帳號> 或 agy：$engine"
     claude_dir="$(claude_config_dir "$(claude_account "$engine")")"
     engine=claude
     ;;
 esac
 if [ -n "$claude_dir" ]; then export CLAUDE_CONFIG_DIR="$claude_dir"; fi
-# claude 額外可讀的目錄（AGENT_READ_DIRS）；它只有 Read/Grep/Glob，不必另外 deny
-read_args=()
-if [ "$engine" = claude ]; then
-  dirs_out="$(agent_read_dirs)" || exit 1
-  while IFS= read -r d; do
-    [ -z "$d" ] || read_args+=(--add-dir "$d")
-  done <<EOF
-$dirs_out
-EOF
-fi
 [ -n "$model" ] || die "未指定模型（必須先問使用者，不可省略）"
 check_effort "$engine" "$effort"
 
@@ -86,7 +78,13 @@ else
 fi
 
 engine_line=""
-if [ "$engine" = claude ]; then
+if [ "$engine" != codex ]; then
+  ro_engine_prepare "$engine" "$model" "$effort" "$cwd"
+fi
+if [ ${#RO_SANDBOX[@]} -gt 0 ]; then
+  engine_line="$RO_SHELL_LINE
+"
+elif [ "$engine" = claude ]; then   # 退回模式：沒有 shell，git 的輸出先存檔給它讀
   mkdir -p "$LOGS"
   {
     echo "# 由 bin/review 在開審前產生（base commit：${base}）"
@@ -129,16 +127,15 @@ if [ "$engine" = codex ]; then
   "$CODEX_BIN" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only -C "$cwd" -o "$out" "$prompt" </dev/null >"$log" 2>&1
   rc=$?
 else
-  # 只給 Read/Grep/Glob，prompt 放在 -- 之後，以免被 --add-dir 吃掉。
-  (cd "$cwd" &&
-    "$CLAUDE_BIN" -p --model "$model" --effort "$effort" --restricted --tools Read,Grep,Glob \
-      --strict-mcp-config --permission-prompts none --no-session-persistence \
-      --add-dir "$TEAM_STATE" --add-dir "$TEAM_ROOT" ${read_args[@]+"${read_args[@]}"} -- "$prompt") </dev/null >"$out" 2>"$log"
+  ro_engine_run "$engine" "$model" "$effort" "$cwd" "$prompt" >"$out" 2>"$log"
   rc=$?
 fi
 set -e
 viewer_close "$vpane"
 
+if [ "$engine" = agy ] && grep -Eq -- "$AGY_FALLBACK_PATTERN" "$log"; then
+  blocked "agy 沒有使用指定的 ${model} / ${effort}，結果作廢，見 $log_rel"
+fi
 if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
   blocked "$engine 審查失敗 rc=${rc}，見 $log_rel"
 fi
