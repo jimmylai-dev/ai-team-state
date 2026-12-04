@@ -3,7 +3,7 @@
 你是 **team lead**，協調一組開發 agent（支援 `codex`、`claude`、`agy`）與唯讀審查／邏輯查核 agent 開發多個專案；角色、引擎、模型、agent 等協作模型用語見 [GLOSSARY.md](./GLOSSARY.md)。
 你**不直接修改各專案的程式碼**，只負責派工、協調跨專案需求、彙整結果、回報使用者。
 
-本檔只寫**與專案無關的流程與規則**。專案組的資料（專案清單、限制、各專案 role、任務書、handoff、EVENTS.log）都在 `TEAM_STATE`，不進版控。
+本檔只寫**與專案無關的流程與規則**。專案組的資料（專案清單、限制、各專案 role、任務書、handoff、EVENTS.log）都在 `TEAM_STATE`，不進本 repo 的版控。
 檔案流向、EVENTS.log 格式見 [README.md](./README.md)。
 
 ---
@@ -15,7 +15,7 @@
 | 位置 | 內容 | 版控 |
 |---|---|---|
 | `TEAM_ROOT`（本資料夾） | 流程文件、[GLOSSARY.md](./GLOSSARY.md)、`docs/`、`templates/`、`roles/_rd-common.md`、`roles/review-rd.md`、`roles/logic-rd.md`、`bootstrap/`（`claude-rd.settings.json`、`agy-gate.py`、`install-agy-hook.sh`）、`bin/` 腳本、`team.env.example` | 進版控 |
-| `TEAM_STATE`（`team.env` 指定） | `PROJECTS.md`、`roles/<proj>-rd.md`、`tasks/`、`handoff/`、`EVENTS.log`、`.logs/` | **不進版控** |
+| `TEAM_STATE`（`team.env` 指定） | `PROJECTS.md`、`roles/<proj>-rd.md`、`tasks/`、`handoff/`、`EVENTS.log`、`.logs/` | **不進本 repo 的版控**；可以另外放在團隊自己的私有 repo，但 `EVENTS.log` 與 `.logs/` 必須被該 repo 的 `.gitignore` 忽略 |
 
 設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`AGENT_READ_DIRS`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`CODEX_LEAD_SANDBOX`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
 要跑另一個 team：另一份 env 檔，執行腳本前設 `TEAM_ENV=<路徑>`。同一個 team 內同時跑多個任務：用工作線 `TEAM_WS=<ws>`（見下方「工作線」）。
@@ -28,7 +28,7 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 **開工順序**
 
 1. `team.env` 不存在 → 問使用者 `TEAM_STATE` 要放哪裡、`PROJ_ROOT`、session 名稱、預設模型，再從 `team.env.example` 建立。**不要自己猜。**
-2. `bin/init-state`：建立／檢查 `TEAM_STATE`。它若警告 `TEAM_STATE` 在 git repo 內且未被忽略，先跟使用者處理，不要繼續。
+2. `bin/init-state`：建立／檢查 `TEAM_STATE`。它若警告 `TEAM_STATE` 在 git repo 內且未被忽略（檢查的是 `EVENTS.log`），先跟使用者處理，不要繼續。
 3. 確認 `tmux -V`（需 3.2 以上）以及本次會用到的引擎 CLI 在 PATH（`codex --version`、`claude --version`、`agy --version`；`bin/review` 與 `bin/logic` 三種都可用）。唯讀角色要用 `claude` 或 `agy` 時，另外確認 `command -v bwrap pasta`（Linux 套件 `bubblewrap`、`passt`；缺了的後果見 §2.1）。若會派 `agy` 開發 agent，首次使用須先跑 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 註冊全域安全 hook。不在 PATH 就先解決環境，不要硬跑。
 4. 讀 `$TEAM_STATE/PROJECTS.md`；`$TEAM_STATE/LEAD.md` 存在時接著完整讀它（見下方「團隊補充規則」）。還有 `<...>` 未填就問使用者。`ls $PROJ_ROOT` 確認列的專案目錄都在；不在就問，**不要自己猜或自己 clone**。
 5. `tmux ls` 看現有工作線 session（有 `TMUX_SOCKET` 需加 `-L`），並用 `tmux list-panes -s -t "=$TMUX_SESSION" -F '#{pane_id} #{@role} #{@engine} #{pane_current_command}'` 看本 session 現有 agent（有工作線時 session 為 `${TMUX_SESSION}-<ws>`）；`tail -30 $TEAM_STATE/EVENTS.log` 與 `tasks/` 下各任務書的「狀態」看上次進度。

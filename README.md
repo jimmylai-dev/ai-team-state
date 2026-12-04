@@ -10,7 +10,7 @@ lead 不寫專案的程式，只派工與彙整。協作模型用語見 [GLOSSAR
 | `TEAM_ROOT`（本 repo） | 流程文件、用語表、參考文件（`docs/`）、共用與唯讀 role、通用安全設定（`bootstrap/`）、範本、`bin/` 腳本 | ✅ |
 | `TEAM_STATE`（自訂路徑） | 你的專案組資料：PROJECTS、各專案 role、任務書、handoff、EVENTS.log | ❌ |
 
-`TEAM_STATE` 在 `team.env` 裡設定，可以放在任何地方（建議放在 git repo 之外）。
+`TEAM_STATE` 在 `team.env` 裡設定，可以放在任何地方：git repo 之外，或團隊自己的私有 repo（要版控與備份時用；該 repo 的 `.gitignore` 必須忽略 `EVENTS.log` 與 `.logs/`）。不要放進公開的 repo。
 同一份框架可以帶多個 team：每個 team 一份 env 檔，用 `TEAM_ENV=<路徑> bin/...` 切換。
 
 ## 誰該讀什麼
@@ -161,7 +161,7 @@ ai-team-state/                 # TEAM_ROOT（版控）
 ├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱）
 └── templates/                 # PROJECTS.md、LESSONS.md、role-rd.md、task.md、logic-task.md、handoff-rd.md、handoff-review.md、verify.sh
 
-$TEAM_STATE/                   # 你的資料（不進版控）
+$TEAM_STATE/                   # 你的資料（不進本 repo 的版控）
 ├── PROJECTS.md
 ├── LESSONS.md
 ├── EVENTS.log

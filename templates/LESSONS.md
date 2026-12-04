@@ -1,6 +1,6 @@
 # LESSONS.md — 教訓去向紀錄
 
-> 本檔位於 `TEAM_STATE`（不進版控），由 `bin/init-state` 建立，lead 維護。
+> 本檔位於 `TEAM_STATE`（不進框架 repo 的版控），由 `bin/init-state` 建立，lead 維護。
 > 每個任務結案時，lead 把 handoff「教訓」與 review 的 Blocker／Major 整理成一行，決定去向。
 > **教訓不能只停在這裡**：每一條都要變成一條規則、一行文件，或一個工具修正；做完才移到「已處理」。
 
