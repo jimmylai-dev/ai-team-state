@@ -22,7 +22,7 @@
 
 ## `codex`
 
-- **額度提示（`5h limit: NN% left`）**：這是 codex 帳號額度。剩不到 20% 且還有大量工作時要告知使用者，額度耗盡 agent 會停擺。
+- **額度提示（底部狀態列的 `5h NN% left`，部分版本寫成 `5h limit: NN% left`）**：這是 codex 帳號額度。剩不到 20% 且還有大量工作時要告知使用者，額度耗盡 agent 會停擺。
 - **啟動時的 `⚠ 1 warning`**：例如 `Running without the shared background server ... requires embedded mode.` 屬無害提示，**不要按 F2／Esc 去看**。
 - **啟動時載入 MCP**：若本機 codex 設定有 MCP server，啟動畫面可能短暫出現 `Starting MCP servers (... • esc to interrupt)`，腳本會視為工作中，屬正常。
 - **停在 `Queued follow-up inputs`**：啟動後或送出訊息後一直停在 `Queued follow-up inputs`、沒有開始工作時，先用 `bin/peek <agent>` 確認；若重開一次仍同，直接告知使用者，不要反覆重試。

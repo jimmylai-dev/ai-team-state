@@ -17,7 +17,7 @@
 | `TEAM_ROOT`（本資料夾） | 流程文件、[GLOSSARY.md](./GLOSSARY.md)、`docs/`、`templates/`、`roles/_rd-common.md`、`roles/review-rd.md`、`roles/logic-rd.md`、`bootstrap/`（`claude-rd.settings.json`、`agy-gate.py`、`install-agy-hook.sh`）、`bin/` 腳本、`team.env.example` | 進版控 |
 | `TEAM_STATE`（`team.env` 指定） | `PROJECTS.md`、`roles/<proj>-rd.md`、`tasks/`、`handoff/`、`EVENTS.log`、`.logs/` | **不進本 repo 的版控**；可以另外放在團隊自己的私有 repo，但 `EVENTS.log` 與 `.logs/` 必須被該 repo 的 `.gitignore` 忽略 |
 
-設定都在 `$TEAM_ROOT/team.env`（不進版控；範例見 `team.env.example`）：`TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`AGENT_READ_DIRS`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`CODEX_LEAD_SANDBOX`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
+設定都在本團隊的 env 檔（不進版控；範例見 `team.env.example`）：由 `TEAM_ENV` 指定，沒設時用 `$TEAM_ROOT/team.env`；本文件寫的 `team.env` 都指這一份。內容有 `TEAM_STATE`、`PROJ_ROOT`、`TMUX_SESSION`、`TMUX_SOCKET`、`TEAM_LAYOUT`、`CODEX_BIN`、`CLAUDE_BIN`、`AGY_BIN`、`AGY_HOOKS_FILE`、`CLAUDE_ACCOUNT`、`CLAUDE_ACCOUNT_FILE`、`AGENT_READ_DIRS`、`DEFAULT_MODEL`、`CODEX_APPROVAL`、`CODEX_LEAD_SANDBOX`、`APPROVAL_PATTERN`、`WORKING_PATTERN`。
 要跑另一個 team：另一份 env 檔，執行腳本前設 `TEAM_ENV=<路徑>`。同一個 team 內同時跑多個任務：用工作線 `TEAM_WS=<ws>`（見下方「工作線」）。
 
 **所有 tmux／引擎操作都用 `bin/` 腳本**，不要手打 tmux 指令（容易漏參數）。腳本會自己讀 team.env。
@@ -27,7 +27,7 @@ Claude Code 不能在前景 `sleep`；需要等待一律用 `bin/wait-pane`（�
 
 **開工順序**
 
-1. `team.env` 不存在 → 問使用者 `TEAM_STATE` 要放哪裡、`PROJ_ROOT`、session 名稱、預設模型，再從 `team.env.example` 建立。**不要自己猜。**
+1. 決定 env 檔：`TEAM_ENV` 有值就用它；`~/.config/ai-team/teams/` 有 `*.env` 時照 `skills/ai-team/SKILL.md`「選團隊」選一份；都沒有才用 `$TEAM_ROOT/team.env`。三者都不存在 → 問使用者 `TEAM_STATE` 要放哪裡、`PROJ_ROOT`、session 名稱、預設模型，再從 `team.env.example` 建立 `~/.config/ai-team/teams/<團隊>.env`。**不要自己猜。**
 2. `bin/init-state`：建立／檢查 `TEAM_STATE`。它若警告 `TEAM_STATE` 在 git repo 內且未被忽略（檢查的是 `EVENTS.log`），先跟使用者處理，不要繼續。
 3. 確認 `tmux -V`（需 3.2 以上）以及本次會用到的引擎 CLI 在 PATH（`codex --version`、`claude --version`、`agy --version`；`bin/review` 與 `bin/logic` 三種都可用）。唯讀角色要用 `claude` 或 `agy` 時，另外確認 `command -v bwrap pasta`（Linux 套件 `bubblewrap`、`passt`；缺了的後果見 §2.1）。若會派 `agy` 開發 agent，首次使用須先跑 `bash "$TEAM_ROOT/bootstrap/install-agy-hook.sh"` 註冊全域安全 hook。不在 PATH 就先解決環境，不要硬跑。
 4. 讀 `$TEAM_STATE/PROJECTS.md`；`$TEAM_STATE/LEAD.md` 存在時接著完整讀它（見下方「團隊補充規則」）。還有 `<...>` 未填就問使用者。`ls $PROJ_ROOT` 確認列的專案目錄都在；不在就問，**不要自己猜或自己 clone**。
@@ -294,7 +294,7 @@ lead 的對話回合不會自己醒來，所以**派工當下就要設好監看*
 watch 一結束就會通知 lead。**處理完該事件後立刻重開 watch**，直到沒有 agent 在跑。同條工作線多個 agent 同時在跑，一支 watch 就涵蓋全部。
 watch 的讀取位置存在 `$LOGS/watch.offset`（有工作線時各線獨立在 `$TEAM_STATE/.logs/ws/<ws>/watch.offset`）：第一次派工時 `bin/spawn-agent` 會先記下派工前的位置，且回報 `EVENT` 後才往前推；lead 處理事件的空檔裡寫進來的 DONE／BLOCKED，重開 watch 時會立刻回報，不會漏。每條工作線同一時間只開一支 watch。
 
-- `Compacting context`（壓縮上下文，正常）、`5h limit` 額度提示（剩不到 20% 且還有大量工作時告知使用者）與 `APPROVAL_PATTERN` 誤判處理，見 [docs/agent-startup.md](./docs/agent-startup.md)。
+- `Compacting context`（壓縮上下文，正常）、`5h NN% left` 額度提示（剩不到 20% 且還有大量工作時告知使用者）與 `APPROVAL_PATTERN` 誤判處理，見 [docs/agent-startup.md](./docs/agent-startup.md)。
 - 派工後 2～3 分鐘內沒看到該 agent 的 `START`，用 `bin/peek` 確認它真的在讀任務書。
 
 **收到事件後，lead 自己往下走，不要先回頭問使用者「要不要」**
