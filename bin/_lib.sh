@@ -659,7 +659,12 @@ work_fp() {
     git -C "$cwd" --no-optional-locks diff --binary "$base"
     git -C "$cwd" --no-optional-locks ls-files -o --exclude-standard -z |
       while IFS= read -r -d '' f; do
-        printf '%s %s\n' "$f" "$(git -C "$cwd" hash-object -- "$f")"
+        # symlink 記指向（hash-object 處理不了指向資料夾的 symlink）
+        if [ -L "$cwd/$f" ]; then
+          printf '%s link:%s\n' "$f" "$(readlink "$cwd/$f")"
+        else
+          printf '%s %s\n' "$f" "$(git -C "$cwd" hash-object -- "$f")"
+        fi
       done
   } | sha256 | cut -c1-12
 }
