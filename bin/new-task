@@ -24,9 +24,9 @@ cwd="$PROJ_ROOT/$dir"
 [ -d "$cwd" ] || die "專案目錄不存在：$cwd"
 [ -f "$TEAM_STATE/roles/$proj-rd.md" ] || die "找不到 role：$TEAM_STATE/roles/$proj-rd.md（先跑 bin/new-role）"
 
-branch="$(git -C "$cwd" rev-parse --abbrev-ref HEAD)"
-head="$(git -C "$cwd" rev-parse HEAD)"
-status="$(git -C "$cwd" --no-optional-locks status --short)"
+branch="$(proj_git "$cwd" rev-parse --abbrev-ref HEAD)"
+head="$(proj_git "$cwd" rev-parse HEAD)"
+status="$(proj_git "$cwd" --no-optional-locks status --short)"
 
 event_agent="$(ws_agent "$proj-rd")"
 if [ -n "$TEAM_WS" ]; then

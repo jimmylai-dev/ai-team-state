@@ -88,10 +88,10 @@ elif [ "$engine" = claude ]; then   # 退回模式：沒有 shell，git 的輸�
   mkdir -p "$LOGS"
   {
     echo "# 由 bin/review 在開審前產生（base commit：${base}）"
-    echo; echo "## git rev-parse HEAD"; git -C "$cwd" rev-parse HEAD
-    echo; echo "## git --no-optional-locks status --short"; git -C "$cwd" --no-optional-locks status --short
-    echo; echo "## git diff $base --stat"; git -C "$cwd" --no-pager diff "$base" --stat
-    echo; echo "## git diff $base"; git -C "$cwd" --no-pager diff "$base"
+    echo; echo "## git rev-parse HEAD"; proj_git "$cwd" rev-parse HEAD
+    echo; echo "## git --no-optional-locks status --short"; proj_git "$cwd" --no-optional-locks status --short
+    echo; echo "## git diff $base --stat"; proj_git "$cwd" --no-pager diff "$base" --stat
+    echo; echo "## git diff $base"; proj_git "$cwd" --no-pager diff "$base"
   } >"$gitctx" 2>&1 || blocked "產生 git 資訊失敗：$gitctx"
   engine_line="你沒有 shell，不能執行 role 檔列的 git 指令；它們的輸出已預先存在 ${gitctx}，請以它代替。未追蹤的檔案（status 中的 ??）用 Read 直接讀。
 "

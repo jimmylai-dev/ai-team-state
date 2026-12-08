@@ -44,6 +44,7 @@ lead 在 Windows（Claude Code 跑在 PowerShell／Git Bash），tmux 與引擎 
 - 本檔直接寫 tmux 指令的地方（開工順序第 5 步、信任提示查 pane id），在 Git Bash 改成 `MSYS_NO_PATHCONV=1 wsl.exe -e tmux …`（有 `TMUX_SOCKET` 一樣要帶 `-L`）。
 - lead 不在 WSL 的 tmux 裡：`bin/spawn-lead` 要給 `LEAD_SESSION=<session>`（問使用者）。
 - 專案在 `/mnt/c` 時，WSL 與 Windows 的 git 對 CRLF／檔案權限判定不同，可能看起來整個專案都被改了。**先停手回報**，不要用 `git add`／`checkout`／`autocrlf` 去修；任務書裡要 agent 跑的 git 指令一律限定檔案路徑（不限路徑在 `/mnt/c` 會掃很久）。團隊特有的做法寫在 `LEAD.md`。
+- 腳本自己讀專案 git（工作區指紋、`bin/new-task` 的派工基準、`bin/verify`／`bin/review` 讀工作區）時，專案在 `/mnt/<碟>/` 且找得到 Windows 的 `git.exe` 就改用它（`_lib.sh` 的 `proj_git`）：WSL 的 git 在 Windows 磁碟上每次都要重讀整個專案，大專案一次十幾分鐘，`git.exe` 只要幾秒。env 檔的 `GIT_CONFIG_*` 會轉成 `-c` 參數帶過去，算出的指紋和 WSL 的 git 相同；`git.exe` 跑不起來（例如 agent 的沙箱擋掉）時自動退回 WSL 的 git。`WIN_GIT=0` 關閉，`WIN_GIT_BIN` 指定路徑。
 
 ### 工作線（同時跑多個任務）
 

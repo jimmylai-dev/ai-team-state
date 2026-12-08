@@ -65,14 +65,14 @@ trap 'rm -rf "$tmp"' EXIT
 copy="$tmp/src"
 
 # 建複本：目前 HEAD + 工作區對 HEAD 的 diff + 未追蹤檔案
-head="$(git -C "$cwd" rev-parse HEAD)"
+head="$(proj_git "$cwd" rev-parse HEAD)"
 git clone -q --shared --no-checkout "$cwd" "$copy" 2>"$log" || blocked "建立複本失敗，見 $log_rel"
 git -C "$copy" -c advice.detachedHead=false checkout -q "$head" 2>>"$log" || blocked "複本 checkout 失敗，見 $log_rel"
-if ! git -C "$cwd" --no-optional-locks diff --binary HEAD | git -C "$copy" apply --binary --allow-empty 2>>"$log"; then
+if ! proj_git "$cwd" --no-optional-locks diff --binary HEAD | git -C "$copy" apply --binary --allow-empty 2>>"$log"; then
   blocked "工作區 diff 套用到複本失敗，見 $log_rel"
 fi
 untracked="$tmp/untracked"
-git -C "$cwd" --no-optional-locks ls-files -o --exclude-standard -z > "$untracked"
+proj_git "$cwd" --no-optional-locks ls-files -o --exclude-standard -z > "$untracked"
 if [ -s "$untracked" ]; then
   (cd "$cwd" && tar --null -T "$untracked" -cf -) | (cd "$copy" && tar -xf -) ||
     blocked "未追蹤檔案複製失敗"

@@ -649,21 +649,61 @@ task_base() {
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -c1-64; }
 
+# 讀取專案 git 用的執行檔與路徑（只用在唯讀查詢）。
+# WSL 裡看 Windows 磁碟（/mnt/<碟>/…）的專案時，WSL 的 git 對不上 Windows git 寫的 index 檔案資訊，
+# 又因 --no-optional-locks 不能回寫，每次都重讀所有檔案（大專案一次十幾分鐘）；Windows 的 git.exe 只要幾秒。
+# - 條件：有 wslpath、路徑在 /mnt/<碟>/、找得到 git.exe（PATH 或 WIN_GIT_BIN），且試跑 rev-parse 成功。
+# - git.exe 收不到 WSL 的環境變數：GIT_CONFIG_COUNT／KEY_n／VALUE_n 改成 -c 參數帶過去，兩邊設定一致，算出的指紋相同。
+# - 任一條件不成立（例如 agent 的沙箱擋掉 Windows 執行檔）就用 WSL 的 git，結果相同，只是慢。
+# - WIN_GIT=0 可關閉。判斷結果依 cwd 快取。
+# 用法：proj_git <cwd> <git 參數...>
+_PG_CWD="" _PG_MODE="" _PG_PATH="" _PG_BIN=""
+_proj_git_pick() {
+  local cwd="$1" bin wp
+  _PG_CWD="$cwd" _PG_MODE="wsl" _PG_PATH="$cwd" _PG_BIN=""
+  [ "${WIN_GIT:-1}" != 0 ] || return 0
+  case "$cwd" in /mnt/[a-z]/*) ;; *) return 0 ;; esac
+  command -v wslpath >/dev/null 2>&1 || return 0
+  bin="${WIN_GIT_BIN:-$(command -v git.exe 2>/dev/null || true)}"
+  [ -n "$bin" ] && [ -x "$bin" ] || return 0
+  wp="$(wslpath -w "$cwd" 2>/dev/null)" || return 0
+  "$bin" -C "$wp" rev-parse HEAD >/dev/null 2>&1 </dev/null || return 0
+  _PG_MODE="win" _PG_PATH="$wp" _PG_BIN="$bin"
+}
+proj_git() {
+  local cwd="$1" i=0 k v
+  shift
+  [ "$_PG_CWD" = "$cwd" ] || _proj_git_pick "$cwd"
+  if [ "$_PG_MODE" != win ]; then
+    git -C "$cwd" "$@"
+    return
+  fi
+  local cfg=()
+  while [ "$i" -lt "${GIT_CONFIG_COUNT:-0}" ]; do
+    eval "k=\${GIT_CONFIG_KEY_$i:-} v=\${GIT_CONFIG_VALUE_$i:-}"
+    [ -z "$k" ] || cfg+=(-c "$k=$v")
+    i=$((i + 1))
+  done
+  "$_PG_BIN" ${cfg[@]+"${cfg[@]}"} -C "$_PG_PATH" "$@"
+}
+
 # 工作區指紋：HEAD + 相對 base 的 diff（含二進位）+ 未追蹤檔案的路徑與內容 hash。
 # 只讀不寫（--no-optional-locks、hash-object 不帶 -w），唯讀沙箱內也能算。
+# git 經 proj_git 呼叫（Windows 磁碟上的專案改用 git.exe，指紋與 WSL git 相同）。
 # 用法：work_fp <cwd> <base>  → 印出 12 碼 hex
 work_fp() {
   local cwd="$1" base="$2"
+  _proj_git_pick "$cwd"   # 先在本 shell 判斷，下面管線裡的子 shell 直接沿用，不必每次重試
   {
-    git -C "$cwd" rev-parse HEAD
-    git -C "$cwd" --no-optional-locks diff --binary "$base"
-    git -C "$cwd" --no-optional-locks ls-files -o --exclude-standard -z |
+    proj_git "$cwd" rev-parse HEAD | tr -d '\r'
+    proj_git "$cwd" --no-optional-locks diff --binary "$base"
+    proj_git "$cwd" --no-optional-locks ls-files -o --exclude-standard -z |
       while IFS= read -r -d '' f; do
         # symlink 記指向（hash-object 處理不了指向資料夾的 symlink）
         if [ -L "$cwd/$f" ]; then
           printf '%s link:%s\n' "$f" "$(readlink "$cwd/$f")"
         else
-          printf '%s %s\n' "$f" "$(git -C "$cwd" hash-object -- "$f")"
+          printf '%s %s\n' "$f" "$(proj_git "$cwd" hash-object -- "$f" | tr -d '\r')"
         fi
       done
   } | sha256 | cut -c1-12
