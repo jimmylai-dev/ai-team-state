@@ -135,12 +135,14 @@ session_agents() {
 # - 不設 @role／@engine（只設 @viewer），所以 session_agents、agent_target、專案鎖與 bin/watch 都不會把它當 agent。
 # - 盡力而為：tmux 不可用或開不成時只印警告，絕不影響查核／審查本身。
 # - 用法：pane_id="$(viewer_open <名稱> <log 檔> <工作目錄>)"；結束後 viewer_close "$pane_id"（留 VIEWER_LINGER 秒再關）。
+# - pane 自己盯著開它的腳本（$$）：腳本結束再等 VIEWER_LINGER 秒就自行結束。
+#   viewer_close 的背景 kill 只是補強：經 bin/wsl 執行時，wsl.exe 一結束那個背景程序也會被砍掉。
 VIEWER_LINGER="${VIEWER_LINGER:-30}"
 viewer_open() {
   local name="$1" f="$2" cwd="$3" win="=$TMUX_SESSION:=$AGENTS_WIN" t cmd
   command -v tmux >/dev/null 2>&1 || return 0
   : >"$f" 2>/dev/null || return 0
-  cmd="exec tail -n 200 -F $(printf '%q' "$f")"
+  cmd="tail -n 200 -F $(printf '%q' "$f") & t=\$!; while kill -0 $$ 2>/dev/null; do sleep 2; done; sleep $(printf '%q' "$VIEWER_LINGER"); kill \$t 2>/dev/null"
   if ! tmux has-session -t "=$TMUX_SESSION" 2>/dev/null; then
     t="$(tmux new-session -d -P -F '#{pane_id}' -s "$TMUX_SESSION" -n "$AGENTS_WIN" -x 240 -y 64 -c "$cwd" "$cmd" 2>/dev/null)" || return 0
     tmux set-option -w -t "$win" pane-border-status top 2>/dev/null || true
