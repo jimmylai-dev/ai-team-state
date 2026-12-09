@@ -167,7 +167,7 @@ EOF
 )"
 
 event_agent="$(ws_agent logic-rd)"
-blocked() { "$TEAM_ROOT/bin/event" BLOCKED "$event_agent" "$proj" "$slug" - "$*"; exit 1; }
+blocked() { EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" BLOCKED "$event_agent" "$proj" "$slug" - "$*"; exit 1; }
 
 need_skip_git=0
 if ! git -C "$exec_cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -207,4 +207,4 @@ else
   { printf '\n\n---\n\n'; cat "$out"; } >> "$report"
 fi
 
-"$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$summary"
+EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$summary"

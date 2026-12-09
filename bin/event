@@ -35,3 +35,8 @@ fi
 line="$(date '+%F %T') $(printf '%s ' "$@" | tr '\r\n' '  ' | sed 's/ *$//')$fp_tag"
 printf '%s\n' "$line" >> "$EVENTS"
 echo "$line"
+
+# bin/verify、bin/review、bin/logic 呼叫時設 EVENT_SEEN_BY_LEAD=1：lead 從腳本結束得知結果，watch 不必再回報
+if [ -n "${EVENT_SEEN_BY_LEAD:-}" ]; then
+  watch_offset_skip "$(grep -nxF -- "$line" "$EVENTS" | tail -n 1 | cut -d: -f1)"
+fi

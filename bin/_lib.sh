@@ -723,6 +723,29 @@ last_event_line() {   # <TYPE> <role> <proj> <slug>
   ' "$EVENTS"
 }
 
+# bin/verify、bin/review、bin/logic 代寫的事件，lead 從腳本結束就會知道結果；
+# 把 watch 的讀取位置推到這一行之後，免得下次開 bin/watch 又回報一次。
+# watch.offset 到這一行之間若有本工作線可能要回報的 DONE／BLOCKED（例如 watch 沒在跑時 agent 交件），就不推：寧可重複也不漏。
+# 篩選比 bin/watch 的 mine 寬（不含 @ 的事件一律算），所以不會誤判成「沒有要回報的」。
+watch_offset_skip() {   # <EVENTS.log 行號>
+  local f="$LOGS/watch.offset" n="$1" off
+  off="$(cat "$f" 2>/dev/null || true)"
+  case "$off" in ''|*[!0-9]*) return 0 ;; esac   # 還沒有 offset：watch 第一次會從結尾開始
+  case "$n" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$n" -gt "$off" ] || return 0
+  if [ "$n" -gt "$((off + 1))" ] &&
+     sed -n "$((off + 1)),$((n - 1))p" "$EVENTS" | awk -v ws="$TEAM_WS" '
+       $3 == "DONE" || $3 == "BLOCKED" {
+         a = $4
+         if (a !~ /@/) { found = 1 }
+         else if (ws != "" && length(a) > length(ws) + 1 && substr(a, length(a) - length(ws)) == "@" ws) { found = 1 }
+       }
+       END { exit !found }'; then
+    return 0
+  fi
+  printf '%s\n' "$n" > "$f"
+}
+
 # 某任務最後一筆「<TYPE> <role> <proj> <slug>」事件裡的 fp=（沒有就印空字串）
 last_event_fp() {   # <TYPE> <role> <proj> <slug>
   last_event_line "$@" | sed -n 's/.* fp=\([0-9a-f]\{12\}\).*/\1/p'

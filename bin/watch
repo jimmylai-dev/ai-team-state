@@ -17,6 +17,8 @@
 #
 # EVENTS.log 的讀取位置存在 $LOGS/watch.offset（工作線各自獨立在 .logs/ws/<ws>/），只有回報 EVENT 後才往前推：
 # 兩次 watch 之間（lead 處理上一個事件時）寫進來的 DONE / BLOCKED，下一次 watch 一開始就會回報，不會漏。
+# 例外：bin/verify、bin/review、bin/logic 代寫的事件，lead 從腳本結束就知道結果，腳本會把 offset 推過自己那一行
+# （中間還有本工作線沒回報的 DONE／BLOCKED 時不推）。watch 跑著時每輪也會讀 offset 檔，跟上這個推進。
 # 第一次執行（沒有 offset 檔）從目前結尾開始，不重播舊事件（bin/spawn-agent 第一次派工會先記下位置）。
 #
 # 分線：EVENTS.log 所有工作線共用。有 TEAM_WS 時只收 agent 欄結尾為 @<ws> 的事件，
@@ -78,6 +80,12 @@ mine() {
 
 while :; do
   total="$(total_lines)"
+  # watch 跑著的時候，bin/verify、bin/review、bin/logic 可能把 offset 推過自己寫的事件（見 _lib.sh 的 watch_offset_skip）
+  f_off="$(cat "$offset_file" 2>/dev/null || true)"
+  case "$f_off" in
+    ''|*[!0-9]*) ;;
+    *) if [ "$f_off" -gt "$offset" ] && [ "$f_off" -le "$total" ]; then offset="$f_off"; fi ;;
+  esac
   chunk=""
   if [ "$total" -gt "$offset" ]; then
     chunk="$(sed -n "$((offset + 1)),${total}p" "$EVENTS" | mine)"

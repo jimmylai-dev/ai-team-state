@@ -61,7 +61,7 @@ else
 fi
 
 event_agent="$(ws_agent review-rd)"
-blocked() { "$TEAM_ROOT/bin/event" BLOCKED "$event_agent" "$proj" "$slug" - "$*"; exit 1; }
+blocked() { EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" BLOCKED "$event_agent" "$proj" "$slug" - "$*"; exit 1; }
 
 base="$(task_base "$task")"
 [ -n "$base" ] || die "任務書缺 base commit：$task"
@@ -155,4 +155,4 @@ else
   { printf '\n\n---\n\n'; cat "$out"; } >> "$report"
 fi
 
-"$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result fp=$fp"
+EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result fp=$fp"

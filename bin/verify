@@ -39,7 +39,7 @@ fi
 
 slug="$2"
 event_agent="$(ws_agent verify)"
-blocked() { "$TEAM_ROOT/bin/event" BLOCKED "$event_agent" "$proj" "$slug" - "$*"; exit 1; }
+blocked() { EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" BLOCKED "$event_agent" "$proj" "$slug" - "$*"; exit 1; }
 
 grep -qx "$proj $script_hash" "$approved_file" 2>/dev/null ||
   blocked "驗證腳本 verify/$proj.sh 未登記或登記後被改過（hash ${script_hash:0:12}）：lead 讀過內容後跑 bin/verify $proj --approve"
@@ -111,4 +111,4 @@ drift=""
   echo '```'
 } > "$report"
 
-"$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result exit=$rc fp=$fp"
+EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result exit=$rc fp=$fp"

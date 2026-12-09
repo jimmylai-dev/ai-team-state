@@ -293,7 +293,7 @@ lead 的對話回合不會自己醒來，所以**派工當下就要設好監看*
 | `TIMEOUT` | 逾時，附各 agent 引擎、工作中／閒置與畫面最後一行（若有期間的 `START` 一併列出） |
 
 watch 一結束就會通知 lead。**處理完該事件後立刻重開 watch**，直到沒有 agent 在跑。同條工作線多個 agent 同時在跑，一支 watch 就涵蓋全部。
-watch 的讀取位置存在 `$LOGS/watch.offset`（有工作線時各線獨立在 `$TEAM_STATE/.logs/ws/<ws>/watch.offset`）：第一次派工時 `bin/spawn-agent` 會先記下派工前的位置，且回報 `EVENT` 後才往前推；lead 處理事件的空檔裡寫進來的 DONE／BLOCKED，重開 watch 時會立刻回報，不會漏。每條工作線同一時間只開一支 watch。
+watch 的讀取位置存在 `$LOGS/watch.offset`（有工作線時各線獨立在 `$TEAM_STATE/.logs/ws/<ws>/watch.offset`）：第一次派工時 `bin/spawn-agent` 會先記下派工前的位置，且回報 `EVENT` 後才往前推；lead 處理事件的空檔裡寫進來的 DONE／BLOCKED，重開 watch 時會立刻回報，不會漏。`bin/verify`、`bin/review`、`bin/logic` 代寫的 DONE／BLOCKED 例外：lead 從腳本結束就知道結果，腳本寫完會把讀取位置推過自己那一行，重開 watch 不會再回報一次；但 offset 到那一行之間還有本工作線沒回報的 DONE／BLOCKED 時不推，寧可重複也不漏。每條工作線同一時間只開一支 watch。
 
 - `Compacting context`（壓縮上下文，正常）、`5h NN% left` 額度提示（剩不到 20% 且還有大量工作時告知使用者）與 `APPROVAL_PATTERN` 誤判處理，見 [docs/agent-startup.md](./docs/agent-startup.md)。
 - 派工後 2～3 分鐘內沒看到該 agent 的 `START`，用 `bin/peek` 確認它真的在讀任務書。
