@@ -3,6 +3,61 @@
 多專案多引擎 agent 協作框架：一個 team lead 帶多個開發 agent（支援 `codex`、`claude`、`agy`）＋ 唯讀審查與邏輯查核 agent（`bin/review`、`bin/logic` 以唯讀方式執行，引擎一樣可選 `codex`、`claude`、`agy`），分工開發各自負責的專案。
 lead 不寫專案的程式，只派工與彙整。協作模型用語見 [GLOSSARY.md](./GLOSSARY.md)。
 
+## 開發流程
+
+lead 依涉及的專案派工；每個開發 agent 只修改自己負責的專案。以下是單一專案從派工到結案的流程，細則見 [AGENT.md](./AGENT.md)。
+
+```mermaid
+flowchart TD
+    task["lead 建任務書、派工"] --> dev["開發 agent 開發<br/>交 handoff 與 DONE"]
+    dev --> verify{"bin/verify<br/>重跑編譯與測試"}
+    verify -->|PASS| review{"bin/review<br/>唯讀審查"}
+    verify -->|FAIL| dev
+    review -->|需修正| dev
+    review -->|PASS| accept{"fingerprint 一致<br/>lead 逐項驗收"}
+    accept -->|未達標| dev
+    accept -->|通過| close["結案、回報"]
+```
+
+<details>
+<summary>完整流程圖（含各種退回與分支）</summary>
+
+```mermaid
+flowchart TD
+    issue["使用者提出需求"] --> task["lead 準備分支、任務書與驗收清單"]
+    task --> spawn["bin/spawn-agent 派工"]
+    spawn --> dev["開發 agent 回報 START，開發與自查"]
+    dev --> done["更新 handoff，再回報 DONE<br/>記錄 fp，凍結工作區"]
+    done --> inspect["lead 讀 handoff、抽驗 diff"]
+    inspect --> verify{"bin/verify<br/>重跑編譯與測試"}
+    inspect -->|無法自動驗證的專案| review
+    verify -->|PASS| review{"bin/review<br/>獨立唯讀審查"}
+    verify -->|程式錯誤，退回原 agent| dev
+    verify -->|環境或腳本錯誤| repair["lead 修正驗證環境或腳本"]
+    repair --> verify
+    review -->|FAIL：實作問題，退回原 agent| dev
+    review -->|FAIL：邏輯、規則或任務書問題| decide["lead 判斷，必要時問使用者<br/>任務書有錯先更正"]
+    decide -->|退回修正| dev
+    review -->|PASS 但有該修的 Minor| dev
+    review -->|PASS| fp{"bin/fingerprint<br/>版本是否一致？"}
+    fp -->|否| drift["lead 查明變動，要求重新交件"]
+    drift --> done
+    fp -->|是| accept{"lead 逐項驗收"}
+    accept -->|未達標，退回原 agent| dev
+    accept -->|只剩使用者確認項目| user{"待使用者驗收"}
+    user -->|通過| accept
+    user -->|未通過，退回原 agent| dev
+    accept -->|全部通過| close["整理教訓、回報結果<br/>結案，任務書移到 tasks/done/"]
+```
+
+</details>
+
+- `bin/watch` 在派工後監看事件與 agent 狀態；遇到 `BLOCKED` 由 lead 協調，規則不明時再請使用者決定。
+- `bin/logic` 是選用的唯讀邏輯查核，可在派工前或開發後協助 lead 查證問題。
+- `review` 結果為 `UNKNOWN` 時，由 lead 人工判讀，不直接當作通過。
+- 已在 `PROJECTS.md` 註明無法自動驗證的專案，略過 `verify` 進入審查，回報時須明列未驗證項目。
+- review 意見分流見 [AGENT.md](./AGENT.md) §1：非邏輯問題（含會誤導後人的 Minor）直接退回；邏輯、業務規則或任務書問題先由 lead 判斷。
+
 ## 框架與資料分開
 
 | 位置 | 內容 | 版控 |
@@ -134,7 +189,7 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 2026-01-01 15:48:02 BLOCKED web-rd web login-page handoff/web-rd-login-page.md 等 api 的 response 欄位定義
 ```
 
-事件類型：`START`（已讀任務書）/ `DONE`（完成；verify、review 的摘要以 `PASS`／`FAIL` 開頭）/ `BLOCKED`（卡住，需 lead 決定）。
+事件類型：`START`（已讀任務書）/ `DONE`（完成；verify、review 的摘要以 `PASS`／`FAIL` 開頭，review 報告最後一行格式不符或結論與數量矛盾時為 `UNKNOWN`，需 lead 人工判讀）/ `BLOCKED`（卡住，需 lead 決定）。
 
 `fp=<12 碼>` 是工作區指紋：`<proj>-rd`（含 `<proj>-rd@<ws>`）的 DONE 由 `bin/event` 自動加上，verify／review 記下自己跑的是哪個版本（`logic-rd` 不綁工作區指紋）。三者相同才代表驗證與審查的就是最後交件的程式碼（`bin/fingerprint` 比對）。
 
@@ -145,12 +200,13 @@ ai-team-state/                 # TEAM_ROOT（版控）
 ├── AGENT.md  GLOSSARY.md  README.md  GIT-COMMIT.md  CLAUDE.md
 ├── team.env.example           # team.env 不進版控
 ├── bin/                       # 腳本（bash 3.2 相容）
-├── bootstrap/                 # 通用安全邊界：claude-rd.settings.json、agy-gate.py、install-agy-hook.sh
-├── docs/                      # 細則：agent-startup.md、manual-approval.md、restart-mid-task.md、rewrite-commits.md
+├── bootstrap/                 # 通用安全邊界：claude-rd.settings.json、agy-gate.py、install-agy-hook.sh；防外洩規則範本 leak-patterns.example
+├── docs/                      # 細則：agent-startup.md、manual-approval.md、restart-mid-task.md、rewrite-commits.md、upgrade-rd-common.md
 ├── roles/                     # _rd-common.md、review-rd.md、logic-rd.md
 ├── skills/                    # Claude Code lead 用 skill
-├── .local/                    # 不進版控、agent 寫不到：bin/verify 登記的腳本 hash、選填 claude-rd.settings.json（額外 deny）
-├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱）
+├── .githooks/                 # pre-push 防外洩檢查（見「公開 repo 的防外洩檢查」）
+├── .local/                    # 不進版控、agent 寫不到：bin/verify 登記的腳本 hash、選填 claude-rd.settings.json（額外 deny）、leak-patterns
+├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱、review 的 RESULT 解析）
 └── templates/                 # PROJECTS.md、LESSONS.md、role-rd.md、task.md、logic-task.md、handoff-rd.md、handoff-review.md、verify.sh
 
 $TEAM_STATE/                   # 你的資料（不進本 repo 的版控）

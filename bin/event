@@ -5,7 +5,8 @@
 #   bin/event DONE    <agent> <proj> <slug> <檔案|-> <摘要...>
 #   bin/event BLOCKED <agent> <proj> <slug> <檔案|-> <卡在哪...>
 #
-# review-rd / verify 的 DONE 摘要開頭固定是 PASS 或 FAIL（由 bin/review、bin/verify 代寫）。
+# review-rd / verify 的 DONE 摘要開頭是 PASS 或 FAIL（由 bin/review、bin/verify 代寫）；
+# review 報告的 RESULT 行不合格時為 UNKNOWN（見 _lib.sh 的 review_result）。
 # logic-rd 的 DONE 由 bin/logic 代寫，不計算工作區指紋。
 #
 # 開發 agent（<proj>-rd，含工作線 <proj>-rd@<ws>）的 DONE 會自動在行尾加上 fp=<工作區指紋>：交件當下的工作區鎖定在這個指紋，
