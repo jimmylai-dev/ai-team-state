@@ -1,5 +1,7 @@
 # README — ai-team-state
 
+繁體中文 | [English](./README.en.md)
+
 多專案多引擎 agent 協作框架：一個 team lead 帶多個開發 agent（支援 `codex`、`claude`、`agy`）＋ 唯讀審查與邏輯查核 agent（`bin/review`、`bin/logic` 以唯讀方式執行，引擎一樣可選 `codex`、`claude`、`agy`），分工開發各自負責的專案。
 lead 不寫專案的程式，只派工與彙整。協作模型用語見 [GLOSSARY.md](./GLOSSARY.md)。
 
@@ -197,7 +199,7 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 
 ```
 ai-team-state/                 # TEAM_ROOT（版控）
-├── AGENT.md  GLOSSARY.md  README.md  GIT-COMMIT.md  CLAUDE.md
+├── AGENT.md  GLOSSARY.md  README.md  README.en.md  GIT-COMMIT.md  CLAUDE.md
 ├── team.env.example           # team.env 不進版控
 ├── bin/                       # 腳本（bash 3.2 相容）
 ├── bootstrap/                 # 通用安全邊界：claude-rd.settings.json、agy-gate.py、install-agy-hook.sh；防外洩規則範本 leak-patterns.example
