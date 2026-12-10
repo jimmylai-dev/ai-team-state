@@ -39,15 +39,7 @@ Windows：tmux 與引擎 CLI 裝在 WSL，上面的指令在 WSL 裡跑；之後
 
 之後依 AGENT.md §0 開工。
 
-## 升級與遷移（`roles/_rd-common.md`）
-
-若你已建立過 `$TEAM_STATE/roles/*-rd.md`，升級後 `bin/spawn-agent` 會同時要求開發 agent 讀 `$TEAM_ROOT/roles/_rd-common.md` 與 `$TEAM_STATE/roles/<proj>-rd.md`：
-
-- 既有的 `$TEAM_STATE/roles/*-rd.md` **不修改也能正常運作**，但通用規範會重複而多耗上下文。
-- 建議對照 [templates/role-rd.md](./templates/role-rd.md) 清理各專案 role：
-  1. 在開頭加上引用 `$TEAM_ROOT/roles/_rd-common.md` 與本檔 `<角色>`／`<proj>` 的提示。
-  2. 保留專案專屬段落（你是誰、開工前必讀、專案硬規範、不准做、驗證、專案特有的交件附加項）。
-  3. 刪除與 `_rd-common.md` 重複的通用段落（邊界、程式撰寫偏好、完整回報與交件步驟、收到審查意見）。
+專案 role 若仍重複 `roles/_rd-common.md` 的通用規範，清理方式見 [docs/upgrade-rd-common.md](./docs/upgrade-rd-common.md)。
 
 ## 用 skill 啟動（任何目錄都可）
 

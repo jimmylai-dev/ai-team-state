@@ -55,7 +55,7 @@ lead 在 Windows（Claude Code 跑在 PowerShell／Git Bash），tmux 與引擎 
 - 設了 `TEAM_WS` 時，啟動 prompt、verify／review／logic 的 log 與 `watch.offset` 放在 `$TEAM_STATE/.logs/ws/<ws>/`，每條工作線各自開一支 `bin/watch`；`EVENTS.log` 所有工作線共用一份。
 - **事件分線靠 `<agent>` 欄**：有工作線時，`bin/spawn-agent` 會在初始 prompt 指示 agent 寫 `EVENTS.log` 時填 `<proj>-rd@<ws>`，`bin/new-task` 若帶 `TEAM_WS` 也會自動寫入任務書；`bin/verify`、`bin/review`、`bin/logic` 自動代寫 `verify@<ws>`、`review-rd@<ws>`、`logic-rd@<ws>`；`bin/event` 仍會為 `<proj>-rd@<ws>` 計算工作區指紋 `fp=`。`bin/watch` 只收 `@<ws>` 的事件，以及不含 `@` 但該角色在本 session 有 pane 的事件（agent 忘了加 `@ws` 的退路）；`bin/verify`、`bin/review`、`bin/fingerprint` 查歷史事件也採相同規則，不會被其他工作線的 `@other` 干擾。
 - **專案鎖**：`<proj>-rd` 若正在同一 `TMUX_SESSION` 基底的其他工作線執行（非 shell），`bin/spawn-agent` 會拒絕（同一個專案工作區不能兩條工作線同時改）。`review-rd` 與 `logic-rd` 是唯讀執行，可各線獨立跑。
-- **向下相容**：不設 `TEAM_WS` 時行為與舊版相同（session `${TMUX_SESSION}`、log 放 `$TEAM_STATE/.logs/`、只收不含 `@` 的事件）；升級前以角色命名的舊式 window 仍可直接 `peek`／`send`／`wait-pane`／`watch`。`TMUX_SOCKET` 照常生效，看某條線畫面：`tmux -L <TMUX_SOCKET> attach -t <TMUX_SESSION>-<ws>`（未設 `TMUX_SOCKET` 則省去 `-L`）。
+- **不設 `TEAM_WS` 時**：session 為 `${TMUX_SESSION}`、log 放 `$TEAM_STATE/.logs/`、只收不含 `@` 的事件；以角色命名的 window（沒有 `@role` 的 pane）也能直接 `peek`／`send`／`wait-pane`／`watch`。`TMUX_SOCKET` 照常生效，看某條線畫面：`tmux -L <TMUX_SOCKET> attach -t <TMUX_SESSION>-<ws>`（未設 `TMUX_SOCKET` 則省去 `-L`）。
 
 ### 多個團隊與團隊補充規則（`LEAD.md`）
 
@@ -70,7 +70,7 @@ lead 在 Windows（Claude Code 跑在 PowerShell／Git Bash），tmux 與引擎 
 
 ### 開新 lead window（派工前先問）
 
-定好工作線 `<ws>`、派工之前，先問使用者：「要不要在你的 tmux session 開一個新 window `lead-<ws>` 當這條線的 lead？」（使用者 2026-11-29 要求）。以下情況不用問：
+定好工作線 `<ws>`、派工之前，先問使用者：「要不要在你的 tmux session 開一個新 window `lead-<ws>` 當這條線的 lead？」以下情況不用問：
 
 - 目前所在的 tmux window 名稱是 `lead-*`；
 - 環境變數 `AI_TEAM_SPAWNED_LEAD=1`（你就是 `bin/spawn-lead` 開出來的 lead）。
@@ -227,7 +227,7 @@ cat $TEAM_STATE/handoff/<proj>-rd-<slug>.md
 
 ### 2.6 驗證與審查
 
-**不採信 agent 自己寫的「測試通過」。** handoff 的驗證結果只是宣稱；以 lead 重跑的結果為準（gstack ETHOS「No self-certification」）。
+**不採信 agent 自己寫的「測試通過」。** handoff 的驗證結果只是宣稱；以 lead 重跑的結果為準。
 
 **工作區指紋（fp）**：`*-rd` 用 `bin/event DONE` 交件時，腳本自動在事件尾端加 `fp=<12 碼>`（HEAD + 對 base 的 diff + 未追蹤檔案）。
 `bin/verify`、`bin/review` 開跑前與跑完都會比對：工作區跟最後一次 DONE 不同就寫 `BLOCKED`、不出結果。
