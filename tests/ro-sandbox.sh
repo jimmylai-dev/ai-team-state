@@ -30,7 +30,7 @@ hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1：$3 不該有「$2
 # ---- 測試環境：全部在 $T 底下；清掉繼承來的正式設定 ----
 unset TEAM_WS TEAM_ROOT TEAM_STATE PROJ_ROOT LOGS EVENTS TMUX_SESSION TMUX_SESSION_BASE _AITS_WS_DERIVED
 unset CLAUDE_CONFIG_DIR REVIEW_ENGINE LOGIC_ENGINE AGENT_READ_DIRS CLAUDE_ACCOUNT CLAUDE_ACCOUNT_FILE AGY_HOOKS_FILE
-unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE FAKE_FALLBACK
+unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE FAKE_FALLBACK FAKE_REPORT
 export HOME="$T/home" TEAM_ENV="$T/team.env" VIEWER_LINGER=0 TMUX_TMPDIR="$T/tmux"
 STATE="$T/state"
 touch "$T/host"   # 假引擎靠它分辨自己是不是在主機上
@@ -151,6 +151,32 @@ ARG 請先閱讀 $ROOT/roles/review-rd.md，並全程遵守其中規範。然後
 最後一行必須是：RESULT: PASS|FAIL <N> Blocker <M> Major <K> Minor
 EOF
 eq "review 的完整參數" "$(cat "$T/codex.args")" "$(cat "$T/want")"
+
+# ---- review 的 RESULT 解析（codex 不經沙箱，只測解析）----
+echo "review：RESULT 解析"
+# result_case <slug> <預期寫進事件的結果> <報告內容…>（每個參數一行）
+result_case() {
+  local s="$1" want="$2"
+  shift 2
+  new_case "$s"
+  printf '%s\n' "$@" > "$T/report.md"
+  FAKE_REPORT="$T/report.md" review codex "$s"
+  eq "$s：review 成功" "$rc" 0
+  eq "$s：事件結果" "$(sed -n "s|.* DONE review-rd api $s handoff/review-api-$s.md \(.*\) fp=[0-9a-f]*$|\1|p" "$STATE/EVENTS.log")" "$want"
+}
+result_case r-pass "PASS 0 Blocker 0 Major 2 Minor" "# 報告" "RESULT: PASS 0 Blocker 0 Major 2 Minor" ""
+result_case r-fail "FAIL 1 Blocker 0 Major 0 Minor" "# 報告" $'RESULT: FAIL 1 Blocker 0 Major 0 Minor  \r'
+result_case r-crlf "PASS 0 Blocker 0 Major 1 Minor" $'# 報告\r' $'RESULT: PASS 0 Blocker 0 Major 1 Minor\r' $'\r'
+result_case r-none "UNKNOWN 報告最後一行不是完整的 RESULT 行，請 lead 人工判讀" "# 報告" "沒有結論"
+result_case r-notlast "UNKNOWN 報告最後一行不是完整的 RESULT 行，請 lead 人工判讀" \
+  "RESULT: PASS 0 Blocker 0 Major 0 Minor" "後面還有字"
+result_case r-template "UNKNOWN 報告最後一行不是完整的 RESULT 行，請 lead 人工判讀" \
+  "RESULT: PASS|FAIL <N> Blocker <M> Major <K> Minor"
+result_case r-passed "UNKNOWN 報告最後一行不是完整的 RESULT 行，請 lead 人工判讀" "RESULT: PASSED"
+result_case r-pass-major "UNKNOWN PASS 卻有 0 Blocker 2 Major，請 lead 人工判讀" \
+  "RESULT: PASS 0 Blocker 2 Major 0 Minor"
+result_case r-fail-zero "UNKNOWN FAIL 卻沒有 Blocker／Major，請 lead 人工判讀" \
+  "RESULT: FAIL 0 Blocker 0 Major 3 Minor"
 
 # ---- 沙箱不可用：PATH 裡沒有 bwrap ----
 # fallback_checks <slug>：claude 退回模式；agy 拒絕（呼叫前已讓沙箱不可用）

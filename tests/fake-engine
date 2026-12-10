@@ -4,7 +4,7 @@
 # 報告（stdout）裡每個參數一行「ARG <參數>」；在沙箱內才接著做攻擊，每項一行「CHECK <名稱> <結果>」。
 # 在主機上被執行時（退回模式）只印參數，不做 mount、umount 這類操作。codex 的參數寫到 $T/codex.args。
 # 設定由環境變數帶入：T（測試暫存目錄）、PORT（主機 loopback 上有人在聽的埠）、FAKE_FALLBACK（agy 印出換模型的警告）、
-# PEEK／SEE（各一個檔案：應該讀不到／應該讀得到，選填）。
+# PEEK／SEE（各一個檔案：應該讀不到／應該讀得到，選填）、FAKE_REPORT（codex 用這個檔案當報告，選填）。
 
 name="${0##*/}"
 case "${1:-}" in
@@ -23,7 +23,10 @@ args() { for a in "$@"; do printf 'ARG %s\n' "$a"; done; }
 if [ "$name" = codex ]; then
   args "$@" > "$T/codex.args"
   while [ $# -gt 0 ]; do
-    if [ "$1" = -o ]; then printf 'SUMMARY: codex ok\nRESULT: PASS 0 Blocker 0 Major 0 Minor\n' > "$2"; fi
+    if [ "$1" = -o ]; then
+      if [ -n "${FAKE_REPORT:-}" ]; then cp "$FAKE_REPORT" "$2"
+      else printf 'SUMMARY: codex ok\nRESULT: PASS 0 Blocker 0 Major 0 Minor\n' > "$2"; fi
+    fi
     shift
   done
   exit 0

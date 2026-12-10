@@ -255,7 +255,7 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 
 - 以唯讀方式執行（引擎見 §2.1，用 `REVIEW_ENGINE` 換引擎），不會有核准畫面，不必盯。每次審查都是新實例（獨立性較好）；第 2 輪起會先讀前幾輪報告，並 append 到同一份 review 檔。
 - 結束時腳本代寫 `DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …`；引擎失敗或沒有輸出則寫 `BLOCKED`，log 存在 `$LOGS/`（`.logs/` 或 `.logs/ws/<ws>/`）。
-- `RESULT` 為 `UNKNOWN` 時，lead 自己讀報告判斷，不要直接當 PASS。
+- `RESULT` 為 `UNKNOWN`（報告最後一行不是完整的 RESULT 行，或 PASS／FAIL 與 Blocker＋Major 數量矛盾）時，lead 自己讀報告判斷，不要直接當 PASS。
 - 有同一 fp 的 verify 結果時，`bin/review` 會把它交給 review-rd 當依據；沒有時 review-rd 會把編譯與測試列為「未能審查」。
 
 **3. 結案前**：`bin/fingerprint <proj> <slug>`（有工作線時帶 `TEAM_WS=<ws>`）必須印 `OK`（目前工作區 = 最後一次 DONE = verify = review 的 fp）。`MISMATCH` 就不能結案：查出是誰改了工作區，重新走 DONE → verify → review。

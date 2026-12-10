@@ -711,6 +711,27 @@ work_fp() {
   } | sha256 | cut -c1-12
 }
 
+# review_result <報告>：bin/review 寫進事件的結果。報告最後一個非空行必須是完整的
+# 「RESULT: PASS|FAIL <N> Blocker <M> Major <K> Minor」，且 PASS ⇔ Blocker＋Major 為 0（roles/review-rd.md 的結論規則）；
+# 合格印「PASS 0 Blocker …」，否則印「UNKNOWN <原因>，請 lead 人工判讀」（AGENT.md §2.6：UNKNOWN 不可當 PASS）。
+review_result() {
+  local last re='^RESULT: (PASS|FAIL) ([0-9]+) Blocker ([0-9]+) Major ([0-9]+) Minor$'
+  # 先拿掉 \r 再找非空行：CRLF 報告結尾的空行只剩 "\r"，gawk 會把它算成非空行
+  last="$(tr -d '\r' < "$1" | awk 'NF { l = $0 } END { print l }' | sed 's/[[:space:]]*$//')"
+  if ! [[ "$last" =~ $re ]]; then
+    echo "UNKNOWN 報告最後一行不是完整的 RESULT 行，請 lead 人工判讀"
+    return 0
+  fi
+  local verdict="${BASH_REMATCH[1]}" b=$((10#${BASH_REMATCH[2]})) m=$((10#${BASH_REMATCH[3]}))
+  if [ "$verdict" = PASS ] && [ $((b + m)) -gt 0 ]; then
+    echo "UNKNOWN PASS 卻有 ${b} Blocker ${m} Major，請 lead 人工判讀"
+  elif [ "$verdict" = FAIL ] && [ $((b + m)) -eq 0 ]; then
+    echo "UNKNOWN FAIL 卻沒有 Blocker／Major，請 lead 人工判讀"
+  else
+    echo "${last#RESULT: }"
+  fi
+}
+
 # 某任務最後一筆符合工作線規則的「<TYPE> <role> <proj> <slug>」事件行（沒有就印空字串）：
 # - 未設 TEAM_WS：只比對裸 <role>（不匹配其他工作線的 <role>@ws）
 # - 設了 TEAM_WS：比對 <role>@<TEAM_WS> 與裸 <role>（agent 忘了加 @ws 時的退路，絕不匹配 <role>@其他ws）

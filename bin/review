@@ -144,10 +144,7 @@ after="$(work_fp "$cwd" "$base" || echo error)"
 [ "$after" = "$fp" ] ||
   blocked "審查期間工作區有變動（fp $fp → ${after}），本輪報告作廢，見 $out_rel"
 
-result="$({ grep -E '^RESULT: (PASS|FAIL)' "$out" || true; } | tail -1 | sed 's/^RESULT: //')"
-if [ -z "$result" ]; then
-  result="UNKNOWN 報告缺 RESULT 行，請 lead 人工判讀"
-fi
+result="$(review_result "$out")"
 
 if [ "$round" = 1 ]; then
   cp "$out" "$report"
