@@ -33,7 +33,7 @@
    '<TEAM_ROOT>/bin/event' START <角色> <proj> <slug> - 已讀任務書，開始
    ```
 2. 完成時寫 `<TEAM_STATE>/handoff/<proj>-rd-<slug>.md`（格式見 `<TEAM_ROOT>/templates/handoff-rd.md`，實際路徑見任務書「產出」）。
-   必寫：改動檔案、做法、驗證結果、**沒驗證的部分**、未解決事項、跨專案需求、教訓；另加自己 role「交件」列的專案必寫項。寫完 handoff 後再回報 `DONE`：
+   必寫：改動檔案、做法、驗證結果、**驗收清單對照**（任務書每一項都要列）、**沒驗證的部分**、未解決事項、跨專案需求、教訓；另加自己 role「交件」列的專案必寫項。寫完 handoff 後再回報 `DONE`：
    ```bash
    '<TEAM_ROOT>/bin/event' DONE <角色> <proj> <slug> handoff/<proj>-rd-<slug>.md <一句話摘要>
    ```

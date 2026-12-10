@@ -115,7 +115,9 @@ TEAM_WS=<ws> bin/spawn-lead <claude|claude-<帳號>|codex|agy> <issue 文字>
   → bin/review 寫 handoff/review-<proj>-<slug>.md、代寫 DONE … PASS|FAIL … fp=…
   → lead 彙整回報使用者
       ├─ FAIL（有 Blocker/Major）→ 退回原 <proj>-rd 修正（更新同一份 handoff）→ 重新 DONE → verify → review 第 2 輪
-      └─ PASS → bin/fingerprint 確認一致 → 整理教訓（§4.1）→ 結案：任務書狀態改「結案」，移到 tasks/done/
+      └─ PASS → bin/fingerprint 確認一致 → lead 逐項驗收（§2.6 第 4 點）→ 整理教訓（§4.1）
+            ├─ 全部 ✅ → 結案：任務書狀態改「結案」，移到 tasks/done/
+            └─ 只剩「使用者」項 → 狀態改「待使用者驗收」，回報列出驗證步驟；使用者確認後才結案
 ```
 
 **review 意見要不要問使用者：看是不是邏輯問題**：
@@ -165,6 +167,12 @@ bin/new-task <proj> <專案目錄名> <slug>     # → $TEAM_STATE/tasks/<proj>-
 
 腳本會填入分支、**派工基準**（base commit、派工前已存在的未提交改動），以及 agent 要用的絕對路徑；執行當下若帶 `TEAM_WS`，也會直接填入「工作線」與回報用的 `<proj>-rd@<ws>`。
 接著由 lead 填完其餘欄位（含引擎、模型、effort），**每欄都要填，否則 agent 會自己發明**。工作區派工前就不乾淨時，腳本會警告：告知使用者，由使用者決定是否先處理。
+
+**驗收清單**（任務書「目標與驗收清單」）由 lead 在派工時寫好，結案就照它驗：
+
+- 目標裡的每個要求都要對應到至少一項，每一項寫出可判斷的預期結果。寫不出預期結果，代表需求還不清楚，先問使用者。
+- 每一項指定「誰驗」：`verify`、`review`、`lead` 或 `使用者`。能自動驗的優先交給 `verify`（寫進 `verify/<proj>.sh` 或專案測試），只有使用者能確認的（真實瀏覽器畫面、外部系統）才填 `使用者`。
+- 派工後使用者改了要求，lead 要同步改驗收清單，並在該項註明「<日期> lead 補記」，review 才查得到新的基準。
 
 ### 2.3 開 agent
 
@@ -254,6 +262,14 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 
 專案無法自動驗證（`verify/<proj>.sh` 保留 `exit 2`，並在 PROJECTS.md 註明）時，沒有 verify 結果是預期的：`bin/fingerprint` 只核對 DONE 與 review 的 fp。結案回報要明講「未經 lead 重跑編譯與測試」，並列出要使用者自己驗的部分；**不可把缺少 verify 寫成「驗證通過」**。專案可以自動驗證、只是這次漏跑 `bin/verify` 時不適用本段，要先補跑。
 
+**4. 驗收**：fingerprint `OK` 之後、結案之前，lead 逐項對照任務書的目標與驗收清單，不能只看 review 的 PASS：
+
+- 讀 handoff 與 review 報告的「驗收清單對照」、verify 報告，打開每一項證據指向的地方（測試、`檔案:行號`、輸出），確認做出來的東西符合目標原本要解決的問題。review 判斷「做到」但不符合目標本意時，照 §1 退回或問使用者。
+- 「誰驗」是 `lead` 的項目由 lead 自己驗。
+- 在任務書「結果」欄逐項填 `✅`／`❌`／`⏳ 待使用者確認`，後面接證據位置。
+- 有 `❌` → 不結案，依 §1 退回原 `*-rd`。
+- 只剩 `⏳` → 任務書狀態改「待使用者驗收」，留在 `tasks/`。回報（§4）逐項列出使用者要做的驗證步驟與預期結果；使用者確認後填 `✅` 再結案，使用者說沒做到就當 `❌` 處理。
+
 ### 2.7 上下文管理（任務間重開）
 
 agent 的記憶只在對話裡，會隨任務累積而變長、變鈍。所有該保留的東西都已經是檔案（任務書、handoff、review），所以**不靠對話記憶，改在任務之間重開**。
@@ -306,7 +322,7 @@ watch 的讀取位置存在 `$LOGS/watch.offset`（有工作線時各線獨立�
 | verify DONE `PASS` | 背景執行 `bin/review` |
 | verify DONE `FAIL` | 讀 verify 報告與 log：程式的錯 → 退回原 `*-rd`；腳本／環境的錯 → lead 修正後重跑 |
 | review DONE `FAIL`（或 `PASS` 但有該修的 Minor） | 判斷是 agent 的錯還是任務書的錯（任務書的錯要先更正任務書）→ 依 §1「review 意見要不要問使用者」處理：非邏輯問題直接寫退回說明檔、`bin/send` 退回原 `*-rd`（更新同一份 handoff），邏輯／業務規則問題先判斷或整理成選項問使用者 |
-| review DONE `PASS`（無需修項） | `bin/fingerprint` 確認 OK → 整理教訓（§4.1）→ 任務書狀態改結案、移到 `tasks/done/` → 彙整回報使用者（若有「建議（需使用者決定）」一併交給使用者） |
+| review DONE `PASS`（無需修項） | `bin/fingerprint` 確認 OK → 逐項驗收（§2.6 第 4 點）→ 整理教訓（§4.1）→ 全部 ✅ 就把任務書狀態改結案、移到 `tasks/done/`；只剩使用者項就改「待使用者驗收」→ 彙整回報使用者（若有「建議（需使用者決定）」一併交給使用者） |
 | `logic-rd` DONE | 讀 `$TEAM_STATE/handoff/logic-<slug>.md` → 若有「待 lead 代查的資料」，查完補進問題書「第 N 問」再開下一輪 `bin/logic` → 將結論用於原本的判斷（§3.6） |
 | `*-rd` / verify / review / logic-rd BLOCKED | 先判斷是否為環境假象；是就解除並告知 agent（或重跑）。指紋不符 = DONE 後工作區又被改：問清楚是 agent 還是使用者改的，請 agent 重新寫 handoff 與 DONE。其餘整理成選項問使用者 |
 | `APPROVAL` | 依 3.2 處理 |
@@ -391,6 +407,7 @@ lead 需要查證邏輯時，派 `logic-rd`（[roles/logic-rd.md](./roles/logic-
 
 專案有特殊的驗證限制（例如無法自動編譯）時，另依 PROJECTS.md 明講。
 「驗證了什麼」要分清楚：`bin/verify` 實際重跑的、review 靜態審過的、只有 agent 自述的，三者分開寫。
+任務做完時附上驗收清單的逐項結果；「待使用者確認」的項目放在「需要使用者決定什麼」，寫出驗證步驟與預期結果。
 
 ### 4.1 教訓回流（每個任務結案時）
 
