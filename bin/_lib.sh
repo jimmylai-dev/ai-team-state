@@ -620,7 +620,10 @@ ro_engine_run() {
   # claude -p 跑完才一次輸出，進度窗格（stderr → log）會一直空白；改用 stream-json，
   # 由 _CLAUDE_STREAM_PY 把每一步印到 stderr、最後的回覆印到 stdout。沒有 python3 時照舊（看不到進度）。
   local stream=() rc=()
-  if command -v python3 >/dev/null 2>&1; then stream=(--output-format stream-json --verbose); fi
+  # showThinkingSummaries：沒開的話 thinking 是空的，進度只看得到工具呼叫
+  if command -v python3 >/dev/null 2>&1; then
+    stream=(--output-format stream-json --verbose --settings '{"showThinkingSummaries":true}')
+  fi
   # prompt 放在 -- 之後，以免被 --allowedTools、--add-dir 吃掉
   (cd "$cwd" &&
     ${RO_SANDBOX[@]+"${RO_SANDBOX[@]}"} "$RO_ENGINE_BIN" -p ${stream[@]+"${stream[@]}"} --model "$model" --effort "$effort" \
@@ -658,10 +661,20 @@ for line in sys.stdin:
                 continue
             if b.get("type") == "text" and str(b.get("text", "")).strip():
                 say(short(b["text"], 300))
+            elif b.get("type") == "thinking" and str(b.get("thinking", "")).strip():
+                say("思考：" + short(b["thinking"], 400))
             elif b.get("type") == "tool_use":
                 i = b.get("input") or {}
                 arg = i.get("command") or i.get("file_path") or i.get("pattern") or i.get("path") or ""
-                say("→ %s %s" % (b.get("name"), short(arg, 200)))
+                desc = "（%s）" % short(i["description"], 80) if i.get("description") else ""
+                say("→ %s%s %s" % (b.get("name"), desc, short(arg, 200)))
+    elif ev.get("type") == "user":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"):
+                c = b.get("content")
+                if isinstance(c, list):
+                    c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+                say("  ✗ " + short(c or "", 200))
     elif ev.get("type") == "result":
         result = ev.get("result") or ""
         err = bool(ev.get("is_error")) or ev.get("subtype") != "success"

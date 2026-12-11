@@ -30,8 +30,11 @@ if [ "$name" = claude ] && [ -z "${FAKE_STREAM_INNER:-}" ]; then
 import json, sys
 print("not json")
 print(json.dumps({"type": "assistant", "message": {"content": [
+    {"type": "thinking", "thinking": "先看 diff"},
     {"type": "text", "text": "fake 開始審查"},
-    {"type": "tool_use", "name": "Bash", "input": {"command": "git status"}}]}}))
+    {"type": "tool_use", "name": "Bash", "input": {"command": "git status", "description": "看狀態"}}]}}))
+print(json.dumps({"type": "user", "message": {"content": [
+    {"type": "tool_result", "is_error": True, "content": "fake 工具錯誤"}]}}))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
                   "duration_ms": 1000, "result": sys.stdin.read()}))'
     exit "$rc"

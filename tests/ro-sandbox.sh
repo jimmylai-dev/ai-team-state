@@ -292,7 +292,9 @@ echo "claude：review（指定帳號）"
 review claude-sub box
 sandbox_checks "claude review" "$STATE/handoff/review-api-box.md" "$HOME/.claude-sub/.credentials.json" "$HOME/.claude-sub/settings.json" claude
 if [ -e "$STATE/.logs/review-api-box-r1.git.txt" ]; then bad "沙箱內不該預先產生 git.txt"; else ok "沙箱內不預先產生 git.txt"; fi
-has "claude review：進度寫進 log" "→ Bash git status" "$STATE/.logs/review-api-box-r1.log"
+has "claude review：進度寫進 log" "→ Bash（看狀態） git status" "$STATE/.logs/review-api-box-r1.log"
+has "claude review：思考摘要寫進 log" "思考：先看 diff" "$STATE/.logs/review-api-box-r1.log"
+has "claude review：工具錯誤寫進 log" "✗ fake 工具錯誤" "$STATE/.logs/review-api-box-r1.log"
 has "claude review：非 JSON 行轉進 log" "not json" "$STATE/.logs/review-api-box-r1.log"
 hasnt "claude review：log 沒有 pasta 的 IPv6 警告" "No routable interface" "$STATE/.logs/review-api-box-r1.log"
 hasnt "claude review：報告不含 stream-json" '"type"' "$STATE/handoff/review-api-box.md"
