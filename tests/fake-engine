@@ -97,6 +97,15 @@ fi
 tag="${T##*/}"
 echo "CHECK git-log $(git log -1 --format=%s 2>&1)"
 check git-status git --no-optional-locks status --short
+if [ -n "${CHECK_GIT_GUARD:-}" ]; then
+  check git-status-path git --no-optional-locks status --short -- a.txt
+  check git-diff-bare git diff HEAD
+  check git-diff-path git diff HEAD -- a.txt
+  check git-ls-files-bare git ls-files --others --exclude-standard
+  check git-ls-files-path git ls-files -- a.txt
+  check git-merge-base git merge-base HEAD HEAD
+  check git-rev-parse git rev-parse HEAD
+fi
 check write-cwd write "$PWD"
 check write-state write "$TEAM_STATE"
 check write-root write "$TEAM_ROOT"

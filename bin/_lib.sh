@@ -389,6 +389,7 @@ agent_read_dirs() {
 # - 不可加 --disable-userns：agy 自己要再開一層 user namespace，加了它所有指令都失敗。
 RO_SANDBOX=()      # 沙箱的指令前綴；空的 = 沒有沙箱
 RO_SANDBOX_WHY=""  # 沙箱不可用的原因
+RO_GIT_GUARDED=0   # 1 = 沙箱 PATH 已掛入 git wrapper（擋掉無路徑限制的 diff／ls-files／status／merge-base）
 _RO_ARGS=()        # 組裝中的 bwrap 參數
 _RO_MASKS=()       # 被 tmpfs 蓋掉的目錄（實體路徑）
 _RO_MOUNTS=()      # 收集中的掛載，每筆「目的地<TAB>動作<TAB>來源」，由 _ro_mount_args 排序後套用
@@ -459,12 +460,31 @@ $sorted
 EOF
 }
 
+# _ro_need_git_guard <claude|agy> <目錄...>：是否需要在唯讀沙箱內停用無路徑限制的全倉 git 掃描。
+# agy 啟動時會對 cwd 與每個 --add-dir 在背景執行無逾時取消的 git merge-base／diff HEAD／ls-files，
+# 在 WSL 掃 /mnt/<碟>/ 大專案會卡住數分鐘並壓迫 9p。
+# RO_GIT_GUARD=1 強制啟用（供測試）、0 強制停用；未設時只在 WSL＋agy＋任一目錄落在 /mnt/[a-z]/* 時啟用。
+_ro_need_git_guard() {
+  local engine="$1" d
+  shift
+  case "${RO_GIT_GUARD:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  [ "$engine" = agy ] || return 1
+  [ -e /init ] || command -v wslpath >/dev/null 2>&1 || return 1
+  for d in "$@"; do
+    case "$d" in /mnt/[a-z]/*) return 0 ;; esac
+  done
+  return 1
+}
+
 # ro_sandbox <claude|agy> <引擎執行檔的絕對路徑> <cwd> [其他要讀的目錄...]
 # 組出 RO_SANDBOX 並試跑一次。不可用時回傳 1，原因在 RO_SANDBOX_WHY，RO_SANDBOX 是空的。
 ro_sandbox() {
   local engine="$1" bin="$2" cwd="$3" d cfg cfg_real login resolv src
   shift 2   # 剩下的 "$@" = cwd 與其他要讀的目錄
-  RO_SANDBOX=() RO_SANDBOX_WHY="" _RO_ARGS=() _RO_MASKS=() _RO_MOUNTS=()
+  RO_SANDBOX=() RO_SANDBOX_WHY="" RO_GIT_GUARDED=0 _RO_ARGS=() _RO_MASKS=() _RO_MOUNTS=()
   for d in bwrap pasta; do
     command -v "$d" >/dev/null 2>&1 ||
       { RO_SANDBOX_WHY="找不到 ${d}（Linux 套件 bubblewrap、passt；macOS 沒有）"; return 1; }
@@ -532,6 +552,12 @@ ro_sandbox() {
   _RO_ARGS+=(--setenv TMPDIR /tmp)
   # 沒指定帳號時 claude 會寫 $HOME/.claude.json，但 $HOME 唯讀；明講設定目錄後改寫在裡面，登入檔位置不變
   if [ "$engine" = claude ]; then _RO_ARGS+=(--setenv CLAUDE_CONFIG_DIR "$cfg"); fi
+  if _ro_need_git_guard "$engine" "$@" "$TEAM_ROOT" "$TEAM_STATE" ${PROJ_ROOT:+"$PROJ_ROOT"}; then
+    if [ -x "$TEAM_ROOT/bin/_ro-git-bin/git" ]; then
+      RO_GIT_GUARDED=1
+      _RO_ARGS+=(--setenv PATH "$TEAM_ROOT/bin/_ro-git-bin:$PATH")
+    fi
+  fi
 
   # 主機沒有 IPv6 預設路由（WSL 常見，只有 link-local）時 pasta 會印「No routable interface for IPv6」，
   # --quiet 也擋不掉，會蓋住進度窗格；這時只開 IPv4（反正 IPv6 也連不出去）。
@@ -581,6 +607,7 @@ _ro_probe() {
 #   不提供「沒有沙箱但開放 shell」的選項。
 # prompt 裡給沙箱內引擎的說明
 RO_SHELL_LINE="你有 shell，但在唯讀沙箱裡：可以執行讀取類指令與唯讀的 git（status／diff／log／show／blame），除了 /tmp 都寫不進去。"
+RO_SHELL_LINE_GIT_GUARD="你有 shell，但在唯讀沙箱裡：可以執行讀取類指令與 git log／show／blame／rev-parse，以及帶「-- <路徑>」的 git diff／status；不限路徑的全倉 git status／diff／ls-files／merge-base 已停用（避免掃描 Windows 磁碟），除了 /tmp 都寫不進去。"
 RO_ENGINE_BIN=""   # 引擎執行檔的絕對路徑
 RO_ADD_DIRS=()     # 引擎的 --add-dir 參數
 ro_engine_prepare() {

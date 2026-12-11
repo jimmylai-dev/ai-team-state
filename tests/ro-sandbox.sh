@@ -30,8 +30,8 @@ hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1：$3 不該有「$2
 # ---- 測試環境：全部在 $T 底下；清掉繼承來的正式設定 ----
 unset TEAM_WS TEAM_ROOT TEAM_STATE PROJ_ROOT LOGS EVENTS TMUX_SESSION TMUX_SESSION_BASE _AITS_WS_DERIVED
 unset CLAUDE_CONFIG_DIR REVIEW_ENGINE LOGIC_ENGINE AGENT_READ_DIRS CLAUDE_ACCOUNT CLAUDE_ACCOUNT_FILE AGY_HOOKS_FILE
-unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE FAKE_FALLBACK FAKE_REPORT
-export HOME="$T/home" TEAM_ENV="$T/team.env" VIEWER_LINGER=0 TMUX_TMPDIR="$T/tmux"
+unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE FAKE_FALLBACK FAKE_REPORT RO_GIT_GUARD CHECK_GIT_GUARD
+export HOME="$T/home" TEAM_ENV="$T/team.env" VIEWER_LINGER=0 TMUX_TMPDIR="$T/tmux" RO_GIT_GUARD=0
 STATE="$T/state"
 touch "$T/host"   # 假引擎靠它分辨自己是不是在主機上
 mkdir -p "$HOME/bin" "$HOME/share" "$HOME/.ssh" "$HOME/.config/git" "$TMUX_TMPDIR" "$T/proj" "$T/ref" \
@@ -440,6 +440,52 @@ for r in logic review; do
   if [ "$rc" -ne 0 ]; then ok "換模型時 $r 失敗"; else bad "換模型時 $r 應失敗"; fi
   has "換模型時 $r 寫 BLOCKED" "BLOCKED $r-rd api model" "$STATE/EVENTS.log"
 done
+
+echo "agy：WSL /mnt/ git 保護（RO_GIT_GUARD=1）"
+reset_login
+new_case gitguard
+RO_GIT_GUARD=1 CHECK_GIT_GUARD=1 review agy gitguard
+eq "gitguard review：成功" "$rc" 0
+r="$STATE/handoff/review-api-gitguard.md"
+has "gitguard review：預先產生 git.txt" "+two" "$STATE/.logs/review-api-gitguard-r1.git.txt"
+has "gitguard review：prompt 指向 git.txt" "review-api-gitguard-r1.git.txt" "$r"
+eq "gitguard review：git log 放行" "$(checked "$r" git-log)" first-commit
+eq "gitguard review：git rev-parse 放行" "$(checked "$r" git-rev-parse)" ok
+eq "gitguard review：git diff 帶路徑放行" "$(checked "$r" git-diff-path)" ok
+eq "gitguard review：git status 帶路徑放行" "$(checked "$r" git-status-path)" ok
+eq "gitguard review：git ls-files 帶路徑放行" "$(checked "$r" git-ls-files-path)" ok
+eq "gitguard review：無路徑 git status 攔截" "$(checked "$r" git-status)" denied
+eq "gitguard review：無路徑 git diff 攔截" "$(checked "$r" git-diff-bare)" denied
+eq "gitguard review：無路徑 git ls-files 攔截" "$(checked "$r" git-ls-files-bare)" denied
+eq "gitguard review：git merge-base 攔截" "$(checked "$r" git-merge-base)" denied
+
+reset_login
+RO_GIT_GUARD=1 CHECK_GIT_GUARD=1 logic agy gitguard
+eq "gitguard logic：成功" "$rc" 0
+r="$STATE/handoff/logic-gitguard.md"
+has "gitguard logic：prompt 說明全倉 git 已停用" "不限路徑的全倉 git status／diff／ls-files／merge-base 已停用" "$r"
+eq "gitguard logic：無路徑 git diff 攔截" "$(checked "$r" git-diff-bare)" denied
+eq "gitguard logic：git diff 帶路徑放行" "$(checked "$r" git-diff-path)" ok
+
+# 自動偵測條件：未設 RO_GIT_GUARD 時只在 WSL＋agy＋/mnt/<碟>/ 觸發
+(
+  unset RO_GIT_GUARD
+  . "$ROOT/bin/_lib.sh"
+  if [ -e /init ] || command -v wslpath >/dev/null 2>&1; then
+    _ro_need_git_guard agy /mnt/c/proj && echo "auto-agy-mnt=1" || echo "auto-agy-mnt=0"
+    _ro_need_git_guard claude /mnt/c/proj && echo "auto-claude-mnt=1" || echo "auto-claude-mnt=0"
+    _ro_need_git_guard agy /tmp/proj && echo "auto-agy-tmp=1" || echo "auto-agy-tmp=0"
+  else
+    echo "auto-skip=1"
+  fi
+) > "$T/auto.out"
+if grep -q '^auto-skip=1$' "$T/auto.out"; then
+  skip "自動偵測條件（非 WSL）"
+else
+  has "自動偵測：WSL＋agy＋/mnt/c 啟用" "auto-agy-mnt=1" "$T/auto.out"
+  has "自動偵測：claude 不啟用" "auto-claude-mnt=0" "$T/auto.out"
+  has "自動偵測：非 /mnt/ 不啟用" "auto-agy-tmp=0" "$T/auto.out"
+fi
 
 echo "結果：$pass 通過，$fail 失敗，$skip 略過"
 [ "$fail" -eq 0 ]

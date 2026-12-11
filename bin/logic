@@ -143,7 +143,10 @@ engine_line=""
 if [ "$engine" != codex ]; then
   ro_engine_prepare "$engine" "$model" "$effort" "$exec_cwd" ${target_dirs[@]+"${target_dirs[@]}"}
 fi
-if [ ${#RO_SANDBOX[@]} -gt 0 ]; then
+if [ ${#RO_SANDBOX[@]} -gt 0 ] && [ "$RO_GIT_GUARDED" = 1 ]; then
+  engine_line="$RO_SHELL_LINE_GIT_GUARD
+"
+elif [ ${#RO_SANDBOX[@]} -gt 0 ]; then
   engine_line="$RO_SHELL_LINE
 "
 elif [ "$engine" = claude ]; then   # 退回模式

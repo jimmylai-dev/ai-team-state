@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# bin/_ro-git-bin/git — 唯讀沙箱用的 git wrapper（由 bin/_lib.sh ro_sandbox 掛進 PATH）
+#
+# 用途：WSL 下 agy 啟動時會對 cwd 與每個 --add-dir 在背景執行無逾時取消的
+# git merge-base / diff HEAD / diff <sha> HEAD / ls-files --others --exclude-standard，
+# 在 /mnt/<碟>/ 大專案上會掃描整個工作樹數分鐘並壓迫 9p。
+# 本 wrapper 快速擋掉無「-- <路徑>」限制的 diff、ls-files、status 與所有 merge-base，
+# 放行 rev-parse、log、show、blame、config 等其他指令，以及帶有「-- <路徑>」的 diff／status／ls-files。
+
+set -uo pipefail
+
+# 找出不含自身目錄的 PATH，避免遞迴呼叫自己
+self_dir="$(cd "$(dirname "$0")" && pwd)"
+real_path=""
+IFS=:
+for d in ${PATH:-}; do
+  [ -n "$d" ] || continue
+  [ "$d" = "$self_dir" ] && continue
+  real_path="${real_path:+$real_path:}$d"
+done
+unset IFS
+
+args=("$@")
+n=${#args[@]}
+i=0
+subcmd=""
+
+# 跳過 git 全域選項，取得子指令
+while [ "$i" -lt "$n" ]; do
+  a="${args[$i]}"
+  case "$a" in
+    -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path)
+      i=$((i + 2)) ;;
+    --git-dir=*|--work-tree=*|--namespace=*|--super-prefix=*|--config-env=*|--exec-path=*|-C?*|-c?*)
+      i=$((i + 1)) ;;
+    --)
+      i=$((i + 1))
+      break ;;
+    -*)
+      i=$((i + 1)) ;;
+    *)
+      subcmd="$a"
+      i=$((i + 1))
+      break ;;
+  esac
+done
+
+case "$subcmd" in
+  merge-base)
+    echo "ro-git-wrap: 已停用 git merge-base（避免在唯讀沙箱掃描 /mnt/ 磁碟）" >&2
+    exit 1
+    ;;
+  diff|ls-files|status)
+    has_path=0
+    j="$i"
+    while [ "$j" -lt "$n" ]; do
+      if [ "${args[$j]}" = "--" ]; then
+        k=$((j + 1))
+        while [ "$k" -lt "$n" ]; do
+          if [ -n "${args[$k]}" ]; then
+            has_path=1
+            break
+          fi
+          k=$((k + 1))
+        done
+        break
+      fi
+      j=$((j + 1))
+    done
+    if [ "$has_path" -ne 1 ]; then
+      echo "ro-git-wrap: 已停用無路徑限制的 git ${subcmd}（避免在唯讀沙箱掃描 /mnt/ 磁碟）；請加「-- <路徑>」限定範圍，或改讀預先產生的 .git.txt" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+real_git="$(PATH="$real_path" command -v git 2>/dev/null || true)"
+if [ -z "$real_git" ]; then
+  echo "ro-git-wrap: 找不到真正的 git 執行檔" >&2
+  exit 127
+fi
+PATH="$real_path" exec "$real_git" "$@"
