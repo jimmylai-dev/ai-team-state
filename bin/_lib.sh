@@ -771,7 +771,8 @@ work_fp() {
         if [ -L "$cwd/$f" ]; then
           printf '%s link:%s\n' "$f" "$(readlink "$cwd/$f")"
         else
-          printf '%s %s\n' "$f" "$(proj_git "$cwd" hash-object -- "$f" | tr -d '\r')"
+          # </dev/null：WSL 叫 git.exe 會讀走 stdin，把 while 剩下的檔名吃掉，只剩第一個未追蹤檔算進指紋
+          printf '%s %s\n' "$f" "$(proj_git "$cwd" hash-object -- "$f" </dev/null | tr -d '\r')"
         fi
       done
   } | sha256 | cut -c1-12
