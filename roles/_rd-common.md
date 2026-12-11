@@ -37,6 +37,7 @@
    ```bash
    '<TEAM_ROOT>/bin/event' DONE <角色> <proj> <slug> handoff/<proj>-rd-<slug>.md <一句話摘要>
    ```
+   `DONE` 被拒絕、訊息寫「需 lead 在沙箱外代寫 DONE」時，照訊息改寫 `BLOCKED`（摘要註明這句），不要重試、不要自己想辦法繞過。
 3. 卡住時不要硬繞：把卡點寫進 handoff「未解決事項」，然後：
    ```bash
    '<TEAM_ROOT>/bin/event' BLOCKED <角色> <proj> <slug> handoff/<proj>-rd-<slug>.md <卡在哪>

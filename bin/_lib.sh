@@ -833,6 +833,17 @@ proj_git() {
   "$_PG_BIN" ${cfg[@]+"${cfg[@]}"} -C "$_PG_PATH" "$@"
 }
 
+# proj_git_slow <cwd>：WSL 裡專案在 Windows 磁碟（/mnt/<碟>/），git.exe 卻用不了（例如 agent 的沙箱擋掉）時回傳 0。
+# 這時只能用 WSL 的 git 掃整個專案：大專案要好幾分鐘，還可能拖垮 /mnt/c（2026-12 兩次 /mnt/c 掛掉時都有沙箱內的 WSL git 在掃大專案）。
+# WIN_GIT=0（明確選用 WSL 的 git）或不在 WSL（沒有 wslpath）時回傳 1。
+proj_git_slow() {
+  [ "${WIN_GIT:-1}" != 0 ] || return 1
+  case "$1" in /mnt/[a-z]/*) ;; *) return 1 ;; esac
+  command -v wslpath >/dev/null 2>&1 || return 1
+  _proj_git_pick "$1"
+  [ "$_PG_MODE" != win ]
+}
+
 # 工作區指紋：HEAD + 相對 base 的 diff（含二進位）+ 未追蹤檔案的路徑與內容 hash。
 # 只讀不寫（--no-optional-locks、hash-object 不帶 -w），唯讀沙箱內也能算。
 # git 經 proj_git 呼叫（Windows 磁碟上的專案改用 git.exe，指紋與 WSL git 相同）。

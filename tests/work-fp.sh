@@ -54,5 +54,34 @@ for mode in plain eat; do
 done
 
 echo
+echo "bin/event：Windows 磁碟上的專案用不了 git.exe 時拒絕寫 DONE"
+# 需要 WSL 且框架本身在 /mnt/<碟>/（拿框架 repo 當專案）；WIN_GIT_BIN 指向不存在的檔案＝模擬沙箱擋掉 git.exe
+case "$ROOT" in
+  /mnt/[a-z]/*)
+    if command -v wslpath >/dev/null 2>&1; then
+      mkdir -p "$T/state/tasks"
+      : > "$T/state/EVENTS.log"
+      printf '| 專案 cwd | `%s` |\n\n- base commit：`%s`\n' "$ROOT" "$(git -C "$ROOT" rev-parse HEAD)" > "$T/state/tasks/x-s.md"
+      ev() { TEAM_ENV="$T/team.env" "$ROOT/bin/event" DONE x-rd x s - 測試 >"$T/ev.out" 2>&1; }
+      if WIN_GIT_BIN=/nonexistent ev; then bad "git.exe 不可用時應拒絕"; else ok "git.exe 不可用時拒絕"; fi
+      if grep -q "需 lead 在沙箱外代寫 DONE" "$T/ev.out"; then ok "拒絕時提示改寫 BLOCKED"; else bad "拒絕時應提示改寫 BLOCKED：$(cat "$T/ev.out")"; fi
+      if [ -s "$T/state/EVENTS.log" ]; then bad "拒絕時不應寫入 EVENTS.log"; else ok "拒絕時不寫入 EVENTS.log"; fi
+      if WIN_GIT_BIN=/nonexistent WIN_GIT=0 ev && grep -q " fp=[0-9a-f]\{12\}$" "$T/state/EVENTS.log"; then
+        ok "WIN_GIT=0 時照舊用 WSL 的 git 算指紋"
+      else
+        bad "WIN_GIT=0 時應照舊寫 DONE 與 fp：$(cat "$T/ev.out")"
+      fi
+      if command -v git.exe >/dev/null 2>&1; then
+        if ev; then ok "git.exe 可用時照常寫 DONE"; else bad "git.exe 可用時應照常寫 DONE：$(cat "$T/ev.out")"; fi
+      else
+        echo "  skip  找不到 git.exe"
+      fi
+    else
+      echo "  skip  不在 WSL"
+    fi ;;
+  *) echo "  skip  框架不在 /mnt/<碟>/" ;;
+esac
+
+echo
 echo "通過 $pass、失敗 $fail"
 [ "$fail" -eq 0 ]

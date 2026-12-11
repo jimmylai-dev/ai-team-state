@@ -24,6 +24,10 @@ if [ "$1" = DONE ] && [ "$base_agent" = "$3-rd" ] && [ "$base_agent" != "review-
   task="$(task_file "$3" "$4")"
   cwd="" base="" fp=""
   if [ -f "$task" ]; then cwd="$(task_cwd "$task")"; base="$(task_base "$task")"; fi
+  # 沙箱內用不了 git.exe 時不退回 WSL 的 git 硬算（要好幾分鐘，還可能拖垮 /mnt/c），直接拒絕，交給 lead 在沙箱外代寫
+  if [ -n "$cwd" ] && proj_git_slow "$cwd"; then
+    die "專案在 Windows 磁碟（${cwd}），這裡用不了 git.exe（多半是在 agent 沙箱內），不用 WSL 的 git 硬算工作區指紋。DONE 沒有寫入：請改寫 BLOCKED，摘要註明「需 lead 在沙箱外代寫 DONE」。（lead 確定要用 WSL 的 git 時設 WIN_GIT=0）"
+  fi
   if [ -n "$cwd" ] && [ -n "$base" ] && fp="$(work_fp "$cwd" "$base" 2>/dev/null)" && [ -n "$fp" ]; then
     fp_tag=" fp=$fp"
   else
