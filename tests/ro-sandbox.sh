@@ -298,6 +298,18 @@ has "claude review：工具錯誤寫進 log" "✗ fake 工具錯誤" "$STATE/.lo
 has "claude review：非 JSON 行轉進 log" "not json" "$STATE/.logs/review-api-box-r1.log"
 hasnt "claude review：log 沒有 pasta 的 IPv6 警告" "No routable interface" "$STATE/.logs/review-api-box-r1.log"
 hasnt "claude review：報告不含 stream-json" '"type"' "$STATE/handoff/review-api-box.md"
+v="$T/viewer.out"
+awk -f "$ROOT/bin/_viewer.awk" "$STATE/.logs/review-api-box-r1.log" > "$v"
+has "進度窗格：claude 的思考" "思考：先看 diff" "$v"
+has "進度窗格：結束行" "== 結束" "$v"
+hasnt "進度窗格：不顯示工具呼叫" "→ Bash" "$v"
+hasnt "進度窗格：不顯示工具錯誤" "fake 工具錯誤" "$v"
+hasnt "進度窗格：不顯示非 JSON 行" "not json" "$v"
+printf '%s\n' 'OpenAI Codex v0' 'workdir: /x' 'user' '請查核' "$(printf '\033[35m\033[3mcodex\033[0m\033[0m')" '先讀角色規範' \
+  "$(printf '\033[35m\033[3mexec\033[0m\033[0m')" "/usr/bin/zsh -lc 'cat role.md'" ' succeeded in 16ms:' '# 檔案內容' \
+  'thinking' '比對 diff' 'tokens used' '12,345' > "$T/codex.log"
+awk -f "$ROOT/bin/_viewer.awk" "$T/codex.log" > "$v"
+eq "進度窗格：codex 只顯示 codex／thinking 段" "$(cat "$v")" "$(printf '%s\n' '先讀角色規範' '比對 diff')"
 
 echo "agy：logic、review"
 new_case agy
