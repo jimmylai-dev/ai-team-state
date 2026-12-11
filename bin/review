@@ -126,7 +126,7 @@ mkdir -p "$LOGS" "$TEAM_STATE/handoff"
 rm -f "$out"
 echo "審查中：$proj $slug 第 $round 輪（引擎 ${engine}，模型 ${model}，effort ${effort}，fp=${fp}），log：$log"
 
-vpane="$(viewer_open "review-rd · r$round" "$log" "$cwd" || true)"
+vpane="$(viewer_open "review-rd · r$round" "$log" "$cwd" "$engine" || true)"
 set +e
 if [ "$engine" = codex ]; then
   "$CODEX_BIN" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only -C "$cwd" -o "$out" "$prompt" </dev/null >"$log" 2>&1

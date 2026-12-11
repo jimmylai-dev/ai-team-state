@@ -181,7 +181,7 @@ mkdir -p "$LOGS" "$TEAM_STATE/handoff"
 rm -f "$out"
 echo "邏輯查核中：$proj $slug 第 $round 問（引擎 ${engine}，模型 ${model}，effort ${effort}，cwd=${exec_cwd}），log：$log"
 
-vpane="$(viewer_open "logic-rd · r$round" "$log" "$exec_cwd" || true)"
+vpane="$(viewer_open "logic-rd · r$round" "$log" "$exec_cwd" "$engine" || true)"
 set +e
 if [ "$engine" != codex ]; then
   ro_engine_run "$engine" "$model" "$effort" "$exec_cwd" "$prompt" >"$out" 2>"$log"

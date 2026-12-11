@@ -288,6 +288,11 @@ logic claude box
 sandbox_checks "claude logic" "$STATE/handoff/logic-box.md" "$HOME/.claude/.credentials.json" "$HOME/.claude/settings.json" claude
 eq "claude logic：工具參數" "$(grep -A6 -x 'ARG --restricted' "$STATE/handoff/logic-box.md" | head -6)" "$claude_tools"
 has "claude logic：AGENT_READ_DIRS" "ARG $T/ref" "$STATE/handoff/logic-box.md"
+v="$T/viewer.out"
+awk -v engine=claude -f "$ROOT/bin/_viewer.awk" "$STATE/.logs/logic-box-r1.log" > "$v"
+has "進度窗格（claude logic）：顯示思考" "思考：先看 diff" "$v"
+has "進度窗格（claude logic）：結束行" "== 結束" "$v"
+hasnt "進度窗格（claude logic）：不顯示工具呼叫" "→ Bash" "$v"
 echo "claude：review（指定帳號）"
 review claude-sub box
 sandbox_checks "claude review" "$STATE/handoff/review-api-box.md" "$HOME/.claude-sub/.credentials.json" "$HOME/.claude-sub/settings.json" claude
@@ -325,12 +330,22 @@ sandbox_checks "agy review" "$STATE/handoff/review-api-agy.md" "$HOME/.gemini/an
 l="$STATE/.logs/review-api-agy-r1.log"
 has "agy review：工具呼叫寫進 log" "→ run_command git status" "$l"
 has "agy review：工具失敗寫進 log" "✗ run_command exit 128" "$l"
-has "agy review：分段的回覆接成一行寫進 log" "fake 開始審查" "$l"
+has "agy review：分段的回覆接成一行寫進 log" "進度：fake 開始審查" "$l"
 has "agy review：不認得的事件寫進 log" "事件：" "$l"
 has "agy review：非 JSON 行轉進 log" "not json" "$l"
 has "agy review：結束摘要寫進 log" "== 結束：SUCCESS" "$l"
 hasnt "agy review：log 不含 init 事件" '"init"' "$l"
 hasnt "agy review：報告不含 stream-json" '"event"' "$STATE/handoff/review-api-agy.md"
+awk -v engine=agy -f "$ROOT/bin/_viewer.awk" "$l" > "$v"
+has "進度窗格（agy review）：顯示工具動作" "→ run_command git status" "$v"
+has "進度窗格（agy review）：顯示工具失敗" "✗ run_command exit 128" "$v"
+has "進度窗格（agy review）：顯示進度文字" "進度：fake 開始審查" "$v"
+has "進度窗格（agy review）：顯示結束行" "== 結束：SUCCESS" "$v"
+hasnt "進度窗格（agy review）：不顯示非 JSON 雜訊" "not json" "$v"
+hasnt "進度窗格（agy review）：不顯示未知事件" "事件：" "$v"
+awk -v engine=agy -f "$ROOT/bin/_viewer.awk" "$STATE/.logs/logic-agy-r1.log" > "$v"
+has "進度窗格（agy logic）：顯示工具動作" "→ run_command git status" "$v"
+has "進度窗格（agy logic）：顯示結束行" "== 結束：SUCCESS" "$v"
 reset_login
 new_case agyerr
 FAKE_AGY_STATUS=ERROR logic agy agyerr

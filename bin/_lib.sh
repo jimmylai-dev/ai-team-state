@@ -137,14 +137,14 @@ session_agents() {
 # - 用法：pane_id="$(viewer_open <名稱> <log 檔> <工作目錄>)"；結束後 viewer_close "$pane_id"（留 VIEWER_LINGER 秒再關）。
 # - pane 自己盯著開它的腳本（$$）：腳本結束再等 VIEWER_LINGER 秒就自行結束。
 #   viewer_close 的背景 kill 只是補強：經 bin/wsl 執行時，wsl.exe 一結束那個背景程序也會被砍掉。
-# - 窗格只顯示思考（bin/_viewer.awk 過濾）；log 檔本身不過濾，完整內容照舊留著查問題。
+# - 窗格由 bin/_viewer.awk 過濾（claude／codex 只顯示思考；agy 不輸出思考，改顯示工具動作與進度文字）；log 檔本身不過濾。
 VIEWER_LINGER="${VIEWER_LINGER:-30}"
 viewer_open() {
-  local name="$1" f="$2" cwd="$3" win="=$TMUX_SESSION:=$AGENTS_WIN" t cmd
+  local name="$1" f="$2" cwd="$3" engine="${4:-}" win="=$TMUX_SESSION:=$AGENTS_WIN" t cmd
   command -v tmux >/dev/null 2>&1 || return 0
   : >"$f" 2>/dev/null || return 0
   # tail 與等待迴圈包在同一個 { } 裡接到 awk：tail 被 kill、群組結束後 awk 才會讀到 EOF 收尾。
-  cmd="{ tail -n +1 -F $(printf '%q' "$f") 2>/dev/null & t=\$!; while kill -0 $$ 2>/dev/null; do sleep 2; done; sleep $(printf '%q' "$VIEWER_LINGER"); kill \$t 2>/dev/null; } | awk -f $(printf '%q' "$TEAM_ROOT/bin/_viewer.awk")"
+  cmd="{ tail -n +1 -F $(printf '%q' "$f") 2>/dev/null & t=\$!; while kill -0 $$ 2>/dev/null; do sleep 2; done; sleep $(printf '%q' "$VIEWER_LINGER"); kill \$t 2>/dev/null; } | awk -v engine=$(printf '%q' "$engine") -f $(printf '%q' "$TEAM_ROOT/bin/_viewer.awk")"
   if ! tmux has-session -t "=$TMUX_SESSION" 2>/dev/null; then
     t="$(tmux new-session -d -P -F '#{pane_id}' -s "$TMUX_SESSION" -n "$AGENTS_WIN" -x 240 -y 64 -c "$cwd" "$cmd" 2>/dev/null)" || return 0
     tmux set-option -w -t "$win" pane-border-status top 2>/dev/null || true
@@ -772,7 +772,7 @@ for line in sys.stdin:
             if state != "ACTIVE":
                 t = texts.pop(i, "")
                 if t.strip():
-                    say(short(t, 300))
+                    say("進度：" + short(t, 300))
         continue
     if kind == "result":
         r = ev.get("result") or {}
