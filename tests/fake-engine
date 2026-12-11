@@ -20,6 +20,24 @@ fi
 
 args() { for a in "$@"; do printf 'ARG %s\n' "$a"; done; }
 
+# claude 帶 --output-format stream-json：照常跑一次，把整份輸出包成 stream-json（一個工具步驟＋result）
+if [ "$name" = claude ] && [ -z "${FAKE_STREAM_INNER:-}" ]; then
+  for a in "$@"; do
+    [ "$a" = stream-json ] || continue
+    report="$(FAKE_STREAM_INNER=1 "$0" "$@")"
+    rc=$?
+    printf '%s\n' "$report" | python3 -I -c '
+import json, sys
+print("not json")
+print(json.dumps({"type": "assistant", "message": {"content": [
+    {"type": "text", "text": "fake 開始審查"},
+    {"type": "tool_use", "name": "Bash", "input": {"command": "git status"}}]}}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+                  "duration_ms": 1000, "result": sys.stdin.read()}))'
+    exit "$rc"
+  done
+fi
+
 if [ "$name" = codex ]; then
   args "$@" > "$T/codex.args"
   while [ $# -gt 0 ]; do

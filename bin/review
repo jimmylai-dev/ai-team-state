@@ -15,7 +15,7 @@
 # - 每次審查都是全新的實例（第 2 輪起會先讀上一輪報告）。
 # - 報告取自引擎的最後回覆：第 1 輪建立 review 檔，第 2 輪起 append 到同一檔。
 # - 結束後由本腳本代寫 EVENTS.log：DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …；失敗寫 BLOCKED。
-# - 引擎的完整輸出存在 $LOGS/review-<proj>-<slug>-r<N>.log
+# - 引擎的輸出存在 $LOGS/review-<proj>-<slug>-r<N>.log，進度窗格 tail 的就是它（claude 是每一步的摘要）
 # - 開審前工作區指紋必須等於 <proj>-rd 最後一次 DONE 的 fp，審完再比一次；不符寫 BLOCKED。
 #   DONE 事件帶 fp=，代表這份審查結果只對應這個版本的工作區。
 # - 有同一 fp 的 bin/verify 結果時，一併交給 review-rd 當作編譯與測試的依據。

@@ -531,7 +531,12 @@ ro_sandbox() {
   # 沒指定帳號時 claude 會寫 $HOME/.claude.json，但 $HOME 唯讀；明講設定目錄後改寫在裡面，登入檔位置不變
   if [ "$engine" = claude ]; then _RO_ARGS+=(--setenv CLAUDE_CONFIG_DIR "$cfg"); fi
 
-  RO_SANDBOX=(pasta --config-net --no-map-gw -t none -u none -T none -U none --quiet --
+  # 主機沒有 IPv6 預設路由（WSL 常見，只有 link-local）時 pasta 會印「No routable interface for IPv6」，
+  # --quiet 也擋不掉，會蓋住進度窗格；這時只開 IPv4（反正 IPv6 也連不出去）。
+  local ip4=()
+  awk '$1 == "00000000000000000000000000000000" && $2 == "00" && $10 != "lo" { f = 1 } END { exit !f }' \
+    /proc/net/ipv6_route 2>/dev/null || ip4=(-4)
+  RO_SANDBOX=(pasta --config-net --no-map-gw -t none -u none -T none -U none --quiet ${ip4[@]+"${ip4[@]}"} --
     bwrap "${_RO_ARGS[@]}"
     --unshare-user --uid "$(id -u)" --gid "$(id -g)" --cap-drop ALL
     --unshare-pid --unshare-ipc --new-session --die-with-parent --chdir "$cwd")
@@ -612,12 +617,60 @@ ro_engine_run() {
     return
   fi
   if [ ${#RO_SANDBOX[@]} -gt 0 ]; then tools=(--tools Bash,Read,Grep,Glob --allowedTools Bash); fi
+  # claude -p 跑完才一次輸出，進度窗格（stderr → log）會一直空白；改用 stream-json，
+  # 由 _CLAUDE_STREAM_PY 把每一步印到 stderr、最後的回覆印到 stdout。沒有 python3 時照舊（看不到進度）。
+  local stream=() rc=()
+  if command -v python3 >/dev/null 2>&1; then stream=(--output-format stream-json --verbose); fi
   # prompt 放在 -- 之後，以免被 --allowedTools、--add-dir 吃掉
   (cd "$cwd" &&
-    ${RO_SANDBOX[@]+"${RO_SANDBOX[@]}"} "$RO_ENGINE_BIN" -p --model "$model" --effort "$effort" --restricted "${tools[@]}" \
-      --strict-mcp-config --permission-prompts none --no-session-persistence \
-      "${RO_ADD_DIRS[@]}" -- "$prompt") </dev/null
+    ${RO_SANDBOX[@]+"${RO_SANDBOX[@]}"} "$RO_ENGINE_BIN" -p ${stream[@]+"${stream[@]}"} --model "$model" --effort "$effort" \
+      --restricted "${tools[@]}" --strict-mcp-config --permission-prompts none --no-session-persistence \
+      "${RO_ADD_DIRS[@]}" -- "$prompt") </dev/null |
+    if [ ${#stream[@]} -gt 0 ]; then python3 -I -c "$_CLAUDE_STREAM_PY"; else cat; fi
+  rc=("${PIPESTATUS[@]}")
+  if [ "${rc[0]}" -ne 0 ]; then return "${rc[0]}"; fi
+  return "${rc[1]}"
 }
+
+# claude 的 stream-json（stdin）→ 進度摘要（stderr）＋最後的回覆（stdout）。
+# 沒有 result 事件或 result 是錯誤時結束碼 1；不是 JSON 的行原樣轉到 stderr。
+_CLAUDE_STREAM_PY='
+import json, sys
+def say(s):
+    sys.stderr.write(s + "\n"); sys.stderr.flush()
+def short(s, n):
+    s = " ".join(str(s).split())
+    return s if len(s) <= n else s[:n] + "…"
+result, err = None, True
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        say(line); continue
+    if not isinstance(ev, dict):
+        continue
+    if ev.get("type") == "assistant":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "text" and str(b.get("text", "")).strip():
+                say(short(b["text"], 300))
+            elif b.get("type") == "tool_use":
+                i = b.get("input") or {}
+                arg = i.get("command") or i.get("file_path") or i.get("pattern") or i.get("path") or ""
+                say("→ %s %s" % (b.get("name"), short(arg, 200)))
+    elif ev.get("type") == "result":
+        result = ev.get("result") or ""
+        err = bool(ev.get("is_error")) or ev.get("subtype") != "success"
+        say("== 結束：%s，%s 回合，%d 秒" % (ev.get("subtype"), ev.get("num_turns"), (ev.get("duration_ms") or 0) // 1000))
+if result is None:
+    say("沒有收到 claude 的 result 事件"); sys.exit(1)
+sys.stdout.write(result if result.endswith("\n") else result + "\n")
+sys.exit(1 if err else 0)
+'
 
 # render <範本> <目的地> [KEY=VALUE ...]：替換 {{KEY}}，目的地已存在就拒絕（不覆蓋）
 render() {
