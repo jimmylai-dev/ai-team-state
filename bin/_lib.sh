@@ -613,8 +613,19 @@ ro_engine_run() {
   local tools=(--tools Read,Grep,Glob)
   if [ "$engine" = agy ]; then
     [ ${#RO_SANDBOX[@]} -gt 0 ] || die "agy 只能在唯讀沙箱內執行"
-    "${RO_SANDBOX[@]}" "$RO_ENGINE_BIN" --model "$model" --effort "$effort" "${RO_ADD_DIRS[@]}" -p "$prompt" </dev/null
-    return
+    # agy -p 也是跑完才一次輸出；改用 stream-json，由 _AGY_STREAM_PY 把每一步印到 stderr、最後的回覆印到 stdout。
+    # agy 自己的 stderr（換模型的警告）照舊直接進 log，AGY_FALLBACK_PATTERN 的判斷不受影響。
+    # --output-format 要放在 -p 前面：-p 會把緊接的下一個參數當 prompt。
+    if ! command -v python3 >/dev/null 2>&1; then
+      "${RO_SANDBOX[@]}" "$RO_ENGINE_BIN" --model "$model" --effort "$effort" "${RO_ADD_DIRS[@]}" -p "$prompt" </dev/null
+      return
+    fi
+    local arc=()
+    "${RO_SANDBOX[@]}" "$RO_ENGINE_BIN" --model "$model" --effort "$effort" --output-format stream-json \
+      "${RO_ADD_DIRS[@]}" -p "$prompt" </dev/null | python3 -I -c "$_AGY_STREAM_PY"
+    arc=("${PIPESTATUS[@]}")
+    if [ "${arc[0]}" -ne 0 ]; then return "${arc[0]}"; fi
+    return "${arc[1]}"
   fi
   if [ ${#RO_SANDBOX[@]} -gt 0 ]; then tools=(--tools Bash,Read,Grep,Glob --allowedTools Bash); fi
   # claude -p 跑完才一次輸出，進度窗格（stderr → log）會一直空白；改用 stream-json，
@@ -682,6 +693,71 @@ for line in sys.stdin:
 if result is None:
     say("沒有收到 claude 的 result 事件"); sys.exit(1)
 sys.stdout.write(result if result.endswith("\n") else result + "\n")
+sys.exit(1 if err else 0)
+'
+
+# agy 的 stream-json（stdin）→ 進度摘要（stderr）＋最後的回覆（stdout）。
+# 事件：init、step_update（tool 的 ACTIVE／DONE、agent_response 的 text_delta）、result（status、response、error）。
+# agy 不輸出思考內容，進度只有工具呼叫與回覆文字。沒有 result 事件或 status 不是 SUCCESS 時結束碼 1；
+# 不是 JSON 的行原樣轉到 stderr，不認得的事件縮短後轉到 stderr（以免漏掉警告）。
+_AGY_STREAM_PY='
+import json, re, sys
+def say(s):
+    sys.stderr.write(s + "\n"); sys.stderr.flush()
+def short(s, n):
+    s = " ".join(str(s).split())
+    return s if len(s) <= n else s[:n] + "…"
+result, err, texts = None, True, {}
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        say(line); continue
+    if not isinstance(ev, dict):
+        continue
+    kind = ev.get("event")
+    if kind == "init":
+        continue
+    if kind == "step_update":
+        st = ev.get("step_update") or {}
+        state, typ = st.get("state"), st.get("step_type")
+        if typ == "tool":
+            info = st.get("tool_info") or {}
+            name = st.get("tool_name") or info.get("name") or "?"
+            if state == "ACTIVE":
+                p = info.get("parameters") or {}
+                arg = " ".join(str(v) for v in p.values() if isinstance(v, (str, int, float)))
+                say("→ %s %s" % (name, short(arg, 200)))
+            elif state == "DONE":
+                m = re.search(r"Command exited with code (\d+)", str(info.get("output") or ""))
+                if m and m.group(1) != "0":
+                    say("  ✗ %s exit %s" % (name, m.group(1)))
+            elif state:
+                say("  ✗ %s %s %s" % (name, state, short(st.get("error") or info.get("output") or "", 200)))
+        elif typ == "agent_response":
+            i = st.get("step_index")
+            texts[i] = texts.get(i, "") + str(st.get("text_delta") or "")
+            if state != "ACTIVE":
+                t = texts.pop(i, "")
+                if t.strip():
+                    say(short(t, 300))
+        continue
+    if kind == "result":
+        r = ev.get("result") or {}
+        result = r.get("response") or ""
+        err = r.get("status") != "SUCCESS"
+        if r.get("error"):
+            say("錯誤：" + short(r["error"], 300))
+        say("== 結束：%s，%s 回合，%d 秒" % (r.get("status"), r.get("num_turns"), int(r.get("duration_seconds") or 0)))
+        continue
+    say("事件：" + short(line, 300))
+if result is None:
+    say("沒有收到 agy 的 result 事件"); sys.exit(1)
+if result:
+    sys.stdout.write(result if result.endswith("\n") else result + "\n")
 sys.exit(1 if err else 0)
 '
 

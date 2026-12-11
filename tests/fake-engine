@@ -4,6 +4,7 @@
 # 報告（stdout）裡每個參數一行「ARG <參數>」；在沙箱內才接著做攻擊，每項一行「CHECK <名稱> <結果>」。
 # 在主機上被執行時（退回模式）只印參數，不做 mount、umount 這類操作。codex 的參數寫到 $T/codex.args。
 # 設定由環境變數帶入：T（測試暫存目錄）、PORT（主機 loopback 上有人在聽的埠）、FAKE_FALLBACK（agy 印出換模型的警告）、
+# FAKE_AGY_STATUS（agy stream-json 的 result.status，預設 SUCCESS）、
 # PEEK／SEE（各一個檔案：應該讀不到／應該讀得到，選填）、FAKE_REPORT（codex 用這個檔案當報告，選填）。
 
 name="${0##*/}"
@@ -37,6 +38,32 @@ print(json.dumps({"type": "user", "message": {"content": [
     {"type": "tool_result", "is_error": True, "content": "fake 工具錯誤"}]}}))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
                   "duration_ms": 1000, "result": sys.stdin.read()}))'
+    exit "$rc"
+  done
+fi
+
+# agy 帶 --output-format stream-json：照常跑一次，把整份輸出包成 agy 的 stream-json
+# （init、一個失敗的工具步驟、分段的回覆文字、不認得的事件、result）
+if [ "$name" = agy ] && [ -z "${FAKE_STREAM_INNER:-}" ]; then
+  for a in "$@"; do
+    [ "$a" = stream-json ] || continue
+    report="$(FAKE_STREAM_INNER=1 "$0" "$@")"
+    rc=$?
+    printf '%s\n' "$report" | python3 -I -c '
+import json, os, sys
+def step(**kw):
+    print(json.dumps({"event": "step_update", "step_update": kw}))
+print("not json")
+print(json.dumps({"event": "init", "init": {"model": "fake", "tools": ["run_command"]}}))
+tool = {"name": "run_command", "parameters": {"CommandLine": "git status"}}
+step(step_index=1, state="ACTIVE", step_type="tool", tool_name="run_command", tool_info=tool)
+step(step_index=1, state="DONE", step_type="tool", tool_name="run_command",
+     tool_info=dict(tool, output="Command exited with code 128.\n\nCommand output:\nfatal"))
+step(step_index=2, state="ACTIVE", step_type="agent_response", text_delta="fake 開始")
+step(step_index=2, state="DONE", step_type="agent_response", text_delta="審查\n")
+print(json.dumps({"event": "fake_warning", "message": "fake 警告"}))
+print(json.dumps({"event": "result", "result": {"status": os.environ.get("FAKE_AGY_STATUS", "SUCCESS"),
+                  "response": sys.stdin.read(), "num_turns": 1, "duration_seconds": 1.5}}))'
     exit "$rc"
   done
 fi

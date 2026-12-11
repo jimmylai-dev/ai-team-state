@@ -306,9 +306,24 @@ logic agy agy
 sandbox_checks "agy logic" "$STATE/handoff/logic-agy.md" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" "$HOME/.gemini/settings.json" agy
 eq "agy 在沙箱外只跑過 models" "$(cat "$T/ran-on-host")" "agy models"
 hasnt "agy 沒有放行旗標" "dangerously" "$STATE/handoff/logic-agy.md"
+has "agy logic：用 stream-json" "ARG stream-json" "$STATE/handoff/logic-agy.md"
 reset_login
 review agy agy
 sandbox_checks "agy review" "$STATE/handoff/review-api-agy.md" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" "$HOME/.gemini/settings.json" agy
+l="$STATE/.logs/review-api-agy-r1.log"
+has "agy review：工具呼叫寫進 log" "→ run_command git status" "$l"
+has "agy review：工具失敗寫進 log" "✗ run_command exit 128" "$l"
+has "agy review：分段的回覆接成一行寫進 log" "fake 開始審查" "$l"
+has "agy review：不認得的事件寫進 log" "事件：" "$l"
+has "agy review：非 JSON 行轉進 log" "not json" "$l"
+has "agy review：結束摘要寫進 log" "== 結束：SUCCESS" "$l"
+hasnt "agy review：log 不含 init 事件" '"init"' "$l"
+hasnt "agy review：報告不含 stream-json" '"event"' "$STATE/handoff/review-api-agy.md"
+reset_login
+new_case agyerr
+FAKE_AGY_STATUS=ERROR logic agy agyerr
+if [ "$rc" -ne 0 ]; then ok "agy result 不是 SUCCESS 時 logic 失敗"; else bad "agy result 不是 SUCCESS 時 logic 應失敗"; fi
+has "agy result 不是 SUCCESS 時寫 BLOCKED" "BLOCKED logic-rd api agyerr" "$STATE/EVENTS.log"
 
 echo "登入檔不存在：不建立"
 rm -f "$HOME/.claude/.credentials.json"
