@@ -214,7 +214,7 @@ ai-team-state/                 # TEAM_ROOT (version-controlled)
 ├── team.env.example           # team.env is not version-controlled
 ├── bin/                       # scripts (bash 3.2 compatible)
 ├── bootstrap/                 # generic safety boundary: claude-rd.settings.json, agy-gate.py, install-agy-hook.sh; leak-pattern template leak-patterns.example
-├── docs/                      # details: agent-startup.md, manual-approval.md, restart-mid-task.md, rewrite-commits.md, upgrade-rd-common.md
+├── docs/                      # details: agent-startup.md, manual-approval.md, restart-mid-task.md, rewrite-commits.md, upgrade-rd-common.md, user-acceptance.md
 ├── roles/                     # _rd-common.md, review-rd.md, logic-rd.md
 ├── skills/                    # Claude Code skill for the lead
 ├── .githooks/                 # pre-push leak check (see "Leak checks for the public repo")

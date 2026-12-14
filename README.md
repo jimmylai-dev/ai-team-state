@@ -212,7 +212,7 @@ ai-team-state/                 # TEAM_ROOT（版控）
 ├── team.env.example           # team.env 不進版控
 ├── bin/                       # 腳本（bash 3.2 相容）
 ├── bootstrap/                 # 通用安全邊界：claude-rd.settings.json、agy-gate.py、install-agy-hook.sh；防外洩規則範本 leak-patterns.example
-├── docs/                      # 細則：agent-startup.md、manual-approval.md、restart-mid-task.md、rewrite-commits.md、upgrade-rd-common.md
+├── docs/                      # 細則：agent-startup.md、manual-approval.md、restart-mid-task.md、rewrite-commits.md、upgrade-rd-common.md、user-acceptance.md
 ├── roles/                     # _rd-common.md、review-rd.md、logic-rd.md
 ├── skills/                    # Claude Code lead 用 skill
 ├── .githooks/                 # pre-push 防外洩檢查（見「公開 repo 的防外洩檢查」）
