@@ -138,6 +138,7 @@ All scripts below accept a `TEAM_WS=<ws>` prefix to switch work lanes when runni
 | `bin/review <proj> <dir> <slug> <model> <effort> [round]` | Read-only review (`REVIEW_ENGINE=codex`/`claude`/`claude-<account>`/`agy`, default `codex`), writes a report and the event (with `TEAM_WS`: `review-rd@<ws>`, logs in `.logs/ws/<ws>/`) |
 | `bin/logic <proj\|-> <slug> <model> <effort> [round] [dir...]` | Read-only logic check (`LOGIC_ENGINE=codex`/`claude`/`claude-<account>`/`agy`, default `codex`), writes a report and the event (with `TEAM_WS`: `logic-rd@<ws>`); no workspace fingerprint required |
 | `bin/fingerprint <proj> <slug>` | Compare the current workspace with the fingerprints of DONE/verify/review, and the task's current acceptance checklist hash with the `cl=` recorded by review (excluding the Result column; per `TEAM_WS` lane); must be run before closing |
+| `bin/usage <proj> <slug> [--write]` | Print the task's token usage per role and round (a Markdown table): for the dev agent it finds the codex/claude/agy sessions whose dispatch prompt points at this task file and splits them by each DONE; for review-rd and logic-rd it adds up the `tok=` in their events; the lead is not counted. `--write` writes the table into the task file's "## 用量" section (rerunning replaces it). Statistics only, never blocks the flow |
 | `bin/event <TYPE> …` | Write to EVENTS.log (shared by agents and scripts; DONE events from `<proj>-rd` and `<proj>-rd@<ws>` get `fp=` automatically) |
 | `bin/wsl <script> [args…]` | For a lead on Windows (Git Bash): call any script above through WSL with arguments passed unchanged; `TEAM_ENV` may be a Windows path, and `TEAM_WS` and similar variables are passed through `WSLENV` (AGENT.md §0 "Windows (WSL)") |
 | `bootstrap/install-agy-hook.sh` | Idempotently register `bootstrap/agy-gate.py` as a global agy PreToolUse hook (key `"ai-team-state-gate"`, active only when `TEAM_AGY_POLICY=rd`) |
@@ -218,7 +219,7 @@ ai-team-state/                 # TEAM_ROOT (version-controlled)
 ├── skills/                    # Claude Code skill for the lead
 ├── .githooks/                 # pre-push leak check (see "Leak checks for the public repo")
 ├── .local/                    # not version-controlled, agents cannot write: verify-script hashes registered by bin/verify, optional claude-rd.settings.json (extra deny), leak-patterns
-├── tests/                     # script tests with a fake engine: bash tests/ro-sandbox.sh (read-only sandbox, review RESULT parsing, usage tok=), bash tests/checklist-fp.sh (acceptance checklist hash)
+├── tests/                     # script tests with a fake engine: bash tests/ro-sandbox.sh (read-only sandbox, review RESULT parsing, usage tok=), bash tests/checklist-fp.sh (acceptance checklist hash), bash tests/usage.sh (bin/usage)
 └── templates/                 # PROJECTS.md, LESSONS.md, role-rd.md, task.md, logic-task.md, handoff-rd.md, handoff-review.md, verify.sh
 
 $TEAM_STATE/                   # your data (not version-controlled in this repo)
