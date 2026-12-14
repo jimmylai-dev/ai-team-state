@@ -162,8 +162,8 @@ result_case() {
   new_case "$s"
   printf '%s\n' "$@" > "$T/report.md"
   FAKE_REPORT="$T/report.md" review codex "$s"
-  eq "$s：review 成功" "$rc" 0
-  eq "$s：事件結果" "$(sed -n "s|.* DONE review-rd api $s handoff/review-api-$s.md \(.*\) fp=[0-9a-f]*$|\1|p" "$STATE/EVENTS.log")" "$want"
+  eq "${s}：review 成功" "$rc" 0
+  eq "${s}：事件結果" "$(sed -n "s|.* DONE review-rd api $s handoff/review-api-$s.md \(.*\) fp=[0-9a-f]* cl=[0-9a-z]*$|\1|p" "$STATE/EVENTS.log")" "$want"
 }
 result_case r-pass "PASS 0 Blocker 0 Major 2 Minor" "# 報告" "RESULT: PASS 0 Blocker 0 Major 2 Minor" ""
 result_case r-fail "FAIL 1 Blocker 0 Major 0 Minor" "# 報告" $'RESULT: FAIL 1 Blocker 0 Major 0 Minor  \r'
