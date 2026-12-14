@@ -172,7 +172,7 @@ bin/new-task <proj> <專案目錄名> <slug>     # → $TEAM_STATE/tasks/<proj>-
 
 - 目標裡的每個要求都要對應到至少一項，每一項寫出可判斷的預期結果。寫不出預期結果，代表需求還不清楚，先問使用者。
 - 每一項指定「誰驗」：`verify`、`review`、`lead` 或 `使用者`。能自動驗的優先交給 `verify`（寫進 `verify/<proj>.sh` 或專案測試），只有使用者能確認的（真實瀏覽器畫面、外部系統）才填 `使用者`。
-- 派工後使用者改了要求，lead 要同步改驗收清單，並在該項註明「<日期> lead 補記」，review 才查得到新的基準。
+- 派工後使用者改了要求，lead 要同步改驗收清單，並在該項註明「<日期> lead 補記」，review 才查得到新的基準。review 之後才改清單（「結果」欄除外）就要重新 review：`bin/review` 會在事件記下當時的清單 hash（`cl=`），`bin/fingerprint` 比對不符會擋下結案。
 
 ### 2.3 開 agent
 
@@ -258,7 +258,7 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 - `RESULT` 為 `UNKNOWN`（報告最後一行不是完整的 RESULT 行，或 PASS／FAIL 與 Blocker＋Major 數量矛盾）時，lead 自己讀報告判斷，不要直接當 PASS。
 - 有同一 fp 的 verify 結果時，`bin/review` 會把它交給 review-rd 當依據；沒有時 review-rd 會把編譯與測試列為「未能審查」。
 
-**3. 結案前**：`bin/fingerprint <proj> <slug>`（有工作線時帶 `TEAM_WS=<ws>`）必須印 `OK`（目前工作區 = 最後一次 DONE = verify = review 的 fp）。`MISMATCH` 就不能結案：查出是誰改了工作區，重新走 DONE → verify → review。
+**3. 結案前**：`bin/fingerprint <proj> <slug>`（有工作線時帶 `TEAM_WS=<ws>`）必須印 `OK`（目前工作區 = 最後一次 DONE = verify = review 的 fp，且任務書目前的驗收清單 hash = review 記下的 `cl=`；hash 不含「結果」欄，lead 驗收時填結果不影響）。`MISMATCH` 就不能結案：工作區不符就查出是誰改了工作區，重新走 DONE → verify → review；驗收清單不符代表 review 之後改過清單，重跑下一輪 `bin/review`。review 事件沒有 `cl=`（記清單 hash 之前跑的 review）時只印警告、不擋。
 
 專案無法自動驗證（`verify/<proj>.sh` 保留 `exit 2`，並在 PROJECTS.md 註明）時，沒有 verify 結果是預期的：`bin/fingerprint` 只核對 DONE 與 review 的 fp。結案回報要明講「未經 lead 重跑編譯與測試」，並列出要使用者自己驗的部分；**不可把缺少 verify 寫成「驗證通過」**。專案可以自動驗證、只是這次漏跑 `bin/verify` 時不適用本段，要先補跑。
 

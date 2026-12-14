@@ -135,7 +135,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/verify <proj> --approve` | 讀過驗證腳本後登記其 hash；腳本被改過就拒跑 |
 | `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
-| `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋（依 `TEAM_WS` 分線）；結案前必跑 |
+| `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋，以及任務書目前的驗收清單 hash 與 review 記下的 `cl=`（不含「結果」欄；依 `TEAM_WS` 分線）；結案前必跑 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bin/wsl <腳本> [參數…]` | Windows（Git Bash）的 lead 經 WSL 呼叫上面任一腳本，參數原樣傳遞；`TEAM_ENV` 可寫 Windows 路徑，`TEAM_WS` 等變數經 `WSLENV` 帶進去（AGENT.md §0「Windows（WSL）」） |
 | `bootstrap/install-agy-hook.sh` | 冪等註冊 `bootstrap/agy-gate.py` 為全域 agy PreToolUse hook（key `"ai-team-state-gate"`，只在 `TEAM_AGY_POLICY=rd` 時介入） |
@@ -187,13 +187,15 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 2026-01-01 14:02:11 START api-rd@login-timeout api login-timeout - 已讀任務書，開始
 2026-01-01 14:32:05 DONE api-rd@login-timeout api login-timeout handoff/api-rd-login-timeout.md 新增逾時設定，已編譯與測試通過 fp=3f2a9c01be47
 2026-01-01 14:40:12 DONE verify@login-timeout api login-timeout handoff/verify-api-login-timeout.md PASS exit=0 fp=3f2a9c01be47
-2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47
+2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3
 2026-01-01 15:48:02 BLOCKED web-rd web login-page handoff/web-rd-login-page.md 等 api 的 response 欄位定義
 ```
 
 事件類型：`START`（已讀任務書）/ `DONE`（完成；verify、review 的摘要以 `PASS`／`FAIL` 開頭，review 報告最後一行格式不符或結論與數量矛盾時為 `UNKNOWN`，需 lead 人工判讀）/ `BLOCKED`（卡住，需 lead 決定）。
 
 `fp=<12 碼>` 是工作區指紋：`<proj>-rd`（含 `<proj>-rd@<ws>`）的 DONE 由 `bin/event` 自動加上，verify／review 記下自己跑的是哪個版本（`logic-rd` 不綁工作區指紋）。三者相同才代表驗證與審查的就是最後交件的程式碼（`bin/fingerprint` 比對）。
+
+`cl=<12 碼>` 是驗收清單 hash：`bin/review` 記下審查當時任務書「驗收清單」的 hash（`#`、驗收項目、誰驗、證據 4 欄，不含「結果」欄；沒有清單時為 `none`）。review 之後改了清單，`bin/fingerprint` 會印 `MISMATCH`，要重新 review。
 
 ## 目錄
 
@@ -208,7 +210,7 @@ ai-team-state/                 # TEAM_ROOT（版控）
 ├── skills/                    # Claude Code lead 用 skill
 ├── .githooks/                 # pre-push 防外洩檢查（見「公開 repo 的防外洩檢查」）
 ├── .local/                    # 不進版控、agent 寫不到：bin/verify 登記的腳本 hash、選填 claude-rd.settings.json（額外 deny）、leak-patterns
-├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱、review 的 RESULT 解析）
+├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱、review 的 RESULT 解析）、bash tests/checklist-fp.sh（驗收清單 hash）
 └── templates/                 # PROJECTS.md、LESSONS.md、role-rd.md、task.md、logic-task.md、handoff-rd.md、handoff-review.md、verify.sh
 
 $TEAM_STATE/                   # 你的資料（不進本 repo 的版控）
