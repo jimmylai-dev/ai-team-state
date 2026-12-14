@@ -187,7 +187,7 @@ has "說明找不到任務書" "找不到任務書" "$T/out"
 if [ $? -ne 0 ]; then ok "不認得的參數時非 0 結束"; else bad "不認得的參數應該失敗"; fi
 
 echo "API 參考金額：cost() 的單價與快取寫入"
-cost() { python3 -I -c 'import importlib.util, sys
+cost() { python3 -I -c 'import importlib.util, sys; sys.dont_write_bytecode = True   # 不在 bin/ 留下 __pycache__
 spec = importlib.util.spec_from_file_location("u", sys.argv[1]); u = importlib.util.module_from_spec(spec); spec.loader.exec_module(u)
 r = u.cost([None if x == "-" else int(x) for x in sys.argv[3].split("/")], sys.argv[2], int(sys.argv[4]) if len(sys.argv) > 4 else 0)
 print("none" if r is None else "%.4f" % r)' "$ROOT/bin/_usage.py" "$@"; }
