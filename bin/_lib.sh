@@ -678,7 +678,8 @@ ro_engine_run() {
 # claude 的 stream-json（stdin）→ 進度摘要（stderr）＋最後的回覆（stdout）。
 # 沒有 result 事件或 result 是錯誤時結束碼 1；不是 JSON 的行原樣轉到 stderr。
 # result 的 usage 是整次執行各回合的累計（2026-12-14 實測），input_tokens 不含快取；有用量時在結束行後面
-# 多印一行「== 用量：tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>」，由 ro_usage 取出。
+# 多印一行「== 用量：tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>」，由 ro_usage 取出；result 的 modelUsage 有模型名稱時，
+# 再印一行「== 模型：<名稱>」（--model 給的可能是 opus 這類別名），由 ro_model 取出。
 _CLAUDE_STREAM_PY='
 import json, sys
 def say(s):
@@ -724,6 +725,10 @@ for line in sys.stdin:
         result = ev.get("result") or ""
         err = bool(ev.get("is_error")) or ev.get("subtype") != "success"
         say("== 結束：%s，%s 回合，%d 秒" % (ev.get("subtype"), ev.get("num_turns"), (ev.get("duration_ms") or 0) // 1000))
+        mu = ev.get("modelUsage") if isinstance(ev.get("modelUsage"), dict) else {}
+        names = [k for k in mu if isinstance(k, str) and k.replace("-", "").replace(".", "").isalnum()]
+        if names:   # CLI 別名（opus）換成實際的模型名稱；用了多個模型時取輸出最多的
+            say("== 模型：" + max(names, key=lambda k: (mu[k] or {}).get("outputTokens") or 0 if isinstance(mu[k], dict) else 0))
         u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
         t = tok(u.get("input_tokens"), u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"), u.get("output_tokens"))
         if t:
@@ -831,6 +836,16 @@ ro_usage() {
   fi
   n="$(awk 'p { gsub(/[, \r]/, ""); if ($0 ~ /^[0-9]+$/) v = $0; p = 0; next } /^tokens used[ \r]*$/ { p = 1 } END { if (v != "") print v }' "$log")"
   if [ -n "$n" ]; then echo "tok=total:$n"; fi
+}
+
+# ro_model <引擎> <模型> <log>：這次唯讀執行實際用的模型，給 DONE 事件的 model= 用（bin/usage 拿它套單價）。
+#   claude 取 _CLAUDE_STREAM_PY 印的最後一行「== 模型：…」，沒有就用 --model 給的值；codex、agy 就是給的值（agy 已不含 effort 後綴）。
+ro_model() {
+  local engine="$1" model="$2" log="$3" m=""
+  if [ "$engine" = claude ] && [ -f "$log" ]; then
+    m="$(sed -n 's/^== 模型：\([A-Za-z0-9._-]\{1,\}\)$/\1/p' "$log" | tail -1)"
+  fi
+  printf '%s\n' "${m:-$model}"
 }
 
 # codex rollout 檔（argv[1]）→ <輸入>/<快取讀取>/<快取寫入>/<輸出>；沒有可用的 token_count 就不印

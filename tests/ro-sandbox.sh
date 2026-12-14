@@ -195,24 +195,27 @@ ends_tok() {
 new_case tok-none
 review codex tok-none
 ends_tok "codex 取不到用量：review 事件不帶 tok=" "$(last_done review-rd tok-none)" ""
+case "$(last_done review-rd tok-none)" in *" model="*) bad "取不到用量時不該帶 model=" ;; *) ok "取不到用量時也不帶 model=" ;; esac
 new_case tok-roll
 FAKE_CODEX_USAGE=rollout review codex tok-roll
 eq "codex rollout：review 成功" "$rc" 0
 ends_tok "codex rollout：輸入扣掉快取、取最後一筆累計" "$(last_done review-rd tok-roll)" "tok=1000/2000/10/120"
+ends_tok "codex：tok= 前面記 model=（-m 給的值）" "$(last_done review-rd tok-roll)" "model=fake-model tok=1000/2000/10/120"
 line="$(last_done review-rd tok-roll)"
-case "$line" in *" fp="*" cl=none tok="*) ok "codex rollout：tok= 排在 fp=、cl= 後面" ;; *) bad "tok= 位置不對：$line" ;; esac
+case "$line" in *" fp="*" cl=none model="*" tok="*) ok "codex rollout：model=、tok= 排在 fp=、cl= 後面" ;; *) bad "tok= 位置不對：$line" ;; esac
 # bin/fingerprint 讀 fp=、cl= 不受後面的 tok= 影響
 got="$( . "$ROOT/bin/_lib.sh"; echo "$(last_event_fp DONE review-rd api tok-roll) $(last_event_cl DONE review-rd api tok-roll)")"
 eq "tok= 不影響 fp=、cl= 的讀取" "$got" "$(sed -n 's/.* fp=\([0-9a-f]\{12\}\) .*/\1/p' <<<"$line") none"
 new_case tok-total
 FAKE_CODEX_USAGE=total logic codex tok-total
 eq "codex 沒有 rollout：logic 成功" "$rc" 0
-ends_tok "codex 沒有 rollout：只記 tokens used 總數" "$(last_done logic-rd tok-total)" "tok=total:12345"
+ends_tok "codex 沒有 rollout：只記 tokens used 總數" "$(last_done logic-rd tok-total)" "model=fake-model tok=total:12345"
 reset_login
 new_case tok-claude
 FAKE_USAGE=1 review claude tok-claude
 eq "claude：review 成功" "$rc" 0
 ends_tok "claude：review 事件帶 tok=" "$(last_done review-rd tok-claude)" "tok=6/12454/3844/162"
+ends_tok "claude：model= 取 modelUsage 裡輸出最多的實際名稱，不是 --model 的值" "$(last_done review-rd tok-claude)" "model=claude-fake-5-5 tok=6/12454/3844/162"
 has "claude：用量寫進 log" "== 用量：tok=6/12454/3844/162" "$STATE/.logs/review-api-tok-claude-r1.log"
 FAKE_USAGE=1 logic claude tok-claude
 ends_tok "claude：logic 事件帶 tok=" "$(last_done logic-rd tok-claude)" "tok=6/12454/3844/162"
@@ -388,7 +391,7 @@ has "agy review：非 JSON 行轉進 log" "not json" "$l"
 has "agy review：結束摘要寫進 log" "== 結束：SUCCESS" "$l"
 has "agy review：用量寫進 log" "== 用量：tok=20927/28618/-/270" "$l"
 case "$(grep ' DONE review-rd api agy ' "$STATE/EVENTS.log" | tail -1)" in
-  *" tok=20927/28618/-/270") ok "agy review：事件帶 tok=" ;; *) bad "agy review：事件沒有 tok=" ;; esac
+  *" model=fake-model tok=20927/28618/-/270") ok "agy review：事件帶 model= 與 tok=" ;; *) bad "agy review：事件沒有 tok=" ;; esac
 hasnt "agy review：log 不含 init 事件" '"init"' "$l"
 hasnt "agy review：報告不含 stream-json" '"event"' "$STATE/handoff/review-api-agy.md"
 awk -v engine=agy -f "$ROOT/bin/_viewer.awk" "$l" > "$v"

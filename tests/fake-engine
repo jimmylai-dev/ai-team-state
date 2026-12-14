@@ -43,6 +43,7 @@ ev = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
 if os.environ.get("FAKE_USAGE"):
     ev["usage"] = {"input_tokens": 6, "cache_creation_input_tokens": 3844, "cache_read_input_tokens": 12454,
                    "output_tokens": 162, "output_tokens_details": {"thinking_tokens": 0}}
+    ev["modelUsage"] = {"claude-fake-5-5": {"outputTokens": 150}, "claude-side-5-5": {"outputTokens": 12}}
 print(json.dumps(ev))'
     exit "$rc"
   done

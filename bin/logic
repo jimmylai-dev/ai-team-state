@@ -21,8 +21,8 @@
 #   工作目錄不在 git repo 內時自動加 --skip-git-repo-check。
 # - 每次查核都是全新的實例（第 2 輪起會先讀前幾輪報告）。
 # - 報告取自引擎的最後回覆：第 1 輪建立 handoff/logic-<slug>.md，第 2 輪起 append 到同一檔。
-# - 結束後代寫 EVENTS.log：DONE logic-rd[@<ws>] <proj> <slug> handoff/logic-<slug>.md <摘要> [tok=…]；失敗寫 BLOCKED。
-#   tok= 是這次執行的用量（_lib.sh 的 ro_usage），取不到就不帶。
+# - 結束後代寫 EVENTS.log：DONE logic-rd[@<ws>] <proj> <slug> handoff/logic-<slug>.md <摘要> [model=… tok=…]；失敗寫 BLOCKED。
+#   [model=… tok=…] 是這次執行的模型與用量（_lib.sh 的 ro_model、ro_usage），用量取不到就不帶。
 # - 完整輸出存在 $LOGS/logic-<slug>-r<N>.log。
 # - 可用於派工前，不要求 tasks/<proj>-<slug>.md 或工作區指紋（fp）。
 
@@ -212,4 +212,5 @@ else
 fi
 
 tok="$(ro_usage "$engine" "$log" || true)"
+[ -z "$tok" ] || tok="model=$(ro_model "$engine" "$model" "$log") $tok"
 EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$summary${tok:+ $tok}"

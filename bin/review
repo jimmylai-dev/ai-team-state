@@ -20,7 +20,8 @@
 #   DONE 事件帶 fp=，代表這份審查結果只對應這個版本的工作區。
 # - 開審前與審完各算一次任務書的驗收清單 hash（checklist_fp，不含「結果」欄）；兩次不同寫 BLOCKED。
 #   DONE 事件帶 cl=，報告表頭的「驗收清單 hash」列由本腳本填入；bin/fingerprint 結案時拿它比對目前的清單。
-# - DONE 事件尾端帶這次執行的用量 tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>（_lib.sh 的 ro_usage）；取不到就不帶，不影響結果。
+# - DONE 事件尾端帶這次執行的模型與用量「model=<模型> tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>」（_lib.sh 的 ro_model、ro_usage）；
+#   用量取不到就兩個都不帶，不影響結果。
 # - 有同一 fp 的 bin/verify 結果時，一併交給 review-rd 當作編譯與測試的依據。
 
 . "$(dirname "$0")/_lib.sh"
@@ -180,4 +181,5 @@ else
 fi
 
 tok="$(ro_usage "$engine" "$log" || true)"
+[ -z "$tok" ] || tok="model=$(ro_model "$engine" "$model" "$log") $tok"
 EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result fp=$fp cl=$cl${tok:+ $tok}"
