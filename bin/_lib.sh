@@ -954,3 +954,42 @@ watch_offset_skip() {   # <EVENTS.log 行號>
 last_event_fp() {   # <TYPE> <role> <proj> <slug>
   last_event_line "$@" | sed -n 's/.* fp=\([0-9a-f]\{12\}\).*/\1/p'
 }
+
+# 同上，取驗收清單 hash cl=（12 碼或 none；沒有就印空字串）
+last_event_cl() {   # <TYPE> <role> <proj> <slug>
+  last_event_line "$@" | sed -n 's/.* cl=\([0-9a-f]\{12\}\).*/\1/p; s/.* cl=none\( .*\)\{0,1\}$/none/p'
+}
+
+# 驗收清單 hash：任務書「### 驗收清單」到下一個標題（#～###）之間的表格列。
+# 去掉「結果」欄（依表頭找欄位；lead 在 fingerprint 之後的驗收步驟才填，算進來會一填就不符），
+# 其餘欄（#、驗收項目與預期結果、誰驗、證據）每格去掉前後空白、連續空白壓成一個；分隔列（|---|）不算。
+# 儲存格裡跳脫的 \| 不當欄位分隔。找不到清單或清單沒有任何列時印 none。
+# 用法：checklist_fp <任務書>  → 12 碼 hex 或 none
+checklist_fp() {
+  local rows
+  rows="$(tr -d '\r' < "$1" | awk '
+    /^###[ \t]+驗收清單[ \t]*$/ { inlist = 1; next }
+    inlist && /^(#|##|###)[ \t]/ { exit }
+    inlist && /^[ \t]*\|/ {
+      line = $0
+      gsub(/\\\|/, "\001", line)
+      sub(/^[ \t]*\|/, "", line); sub(/\|[ \t]*$/, "", line)
+      n = split(line, c, "|")
+      sep = 1
+      for (i = 1; i <= n; i++) {
+        gsub(/^[ \t]+|[ \t]+$/, "", c[i]); gsub(/[ \t]+/, " ", c[i])
+        if (c[i] !~ /^:?-+:?$/) sep = 0
+      }
+      if (sep) next
+      if (!header) {
+        header = 1
+        for (i = 1; i <= n; i++) if (c[i] ~ /^結果/) skip = i
+      }
+      out = ""
+      for (i = 1; i <= n; i++) if (i != skip) out = out "|" c[i]
+      gsub(/\001/, "\\|", out)
+      print out
+    }')"
+  if [ -z "$rows" ]; then echo none; return; fi
+  printf '%s\n' "$rows" | sha256 | cut -c1-12
+}

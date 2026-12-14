@@ -3,9 +3,11 @@
 #
 #   bin/fingerprint <proj> <slug>
 #
-# 印出：目前工作區、<proj>-rd 最後一次 DONE、verify 與 review-rd 最後一次結果各自的 fp。
-# exit 0：目前工作區 = 最後一次 DONE，且 verify、review 若有結果也是同一個 fp。
-# exit 1：任一個不同（DONE 後工作區又被改過，或驗證／審查的不是最後交件的版本）。
+# 印出：目前工作區、<proj>-rd 最後一次 DONE、verify 與 review-rd 最後一次結果各自的 fp，
+# 以及任務書目前的驗收清單 hash 與 review 記下的 cl=（checklist_fp，不含「結果」欄）。
+# exit 0：目前工作區 = 最後一次 DONE，verify、review 若有結果也是同一個 fp，且驗收清單與 review 當時相同。
+# exit 1：任一個不同（DONE 後工作區又被改過、驗證／審查的不是最後交件的版本，或 review 之後改過驗收清單）。
+# review 事件沒有 cl=（記清單 hash 之前跑的 review）時只印警告，不擋。
 
 . "$(dirname "$0")/_lib.sh"
 need_state
@@ -21,6 +23,9 @@ cur="$(work_fp "$cwd" "$base")" || die "算不出目前工作區指紋：$cwd"
 done_fp="$(last_event_fp DONE "$proj-rd" "$proj" "$slug")"
 verify_fp="$(last_event_fp DONE verify "$proj" "$slug")"
 review_fp="$(last_event_fp DONE review-rd "$proj" "$slug")"
+review_line="$(last_event_line DONE review-rd "$proj" "$slug")"
+cur_cl="$(checklist_fp "$task")"
+review_cl="$(last_event_cl DONE review-rd "$proj" "$slug")"
 
 result() {  # 最後一筆該 agent（依工作線規則）的 DONE 摘要開頭（PASS/FAIL…）
   last_event_line DONE "$1" "$proj" "$slug" | awk '{print $8}'
@@ -30,11 +35,19 @@ printf '%-10s %s\n' "current" "$cur"
 printf '%-10s %s\n' "rd DONE" "${done_fp:-（無）}"
 printf '%-10s %s %s\n' "verify" "${verify_fp:-（無）}" "$(result verify)"
 printf '%-10s %s %s\n' "review" "${review_fp:-（無）}" "$(result review-rd)"
+printf '%-10s %s / review %s\n' "checklist" "$cur_cl" "${review_cl:-（無）}"
 
 ok=1
 [ "$cur" = "$done_fp" ] || { echo "MISMATCH：目前工作區與 $proj-rd 最後一次 DONE 不同（DONE 後又改過，或 DONE 沒帶 fp）"; ok=0; }
 [ -z "$verify_fp" ] || [ "$verify_fp" = "$cur" ] || { echo "MISMATCH：verify 跑的不是目前的工作區"; ok=0; }
 [ -z "$review_fp" ] || [ "$review_fp" = "$cur" ] || { echo "MISMATCH：review 審的不是目前的工作區"; ok=0; }
+if [ -n "$review_line" ]; then
+  if [ -z "$review_cl" ]; then
+    echo "警告：review 事件沒有 cl=（記下驗收清單 hash 之前跑的 review），未比對驗收清單"
+  elif [ "$review_cl" != "$cur_cl" ]; then
+    echo "MISMATCH：驗收清單在 review 之後改過，要重新 review"; ok=0
+  fi
+fi
 
 [ "$ok" = 1 ] && echo "OK：工作區與最後一次交件一致" && exit 0
 exit 1

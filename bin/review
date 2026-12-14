@@ -18,6 +18,8 @@
 # - 引擎的輸出存在 $LOGS/review-<proj>-<slug>-r<N>.log，進度窗格 tail 的就是它（claude 是每一步的摘要）
 # - 開審前工作區指紋必須等於 <proj>-rd 最後一次 DONE 的 fp，審完再比一次；不符寫 BLOCKED。
 #   DONE 事件帶 fp=，代表這份審查結果只對應這個版本的工作區。
+# - 開審前與審完各算一次任務書的驗收清單 hash（checklist_fp，不含「結果」欄）；兩次不同寫 BLOCKED。
+#   DONE 事件帶 cl=，報告表頭的「驗收清單 hash」列由本腳本填入；bin/fingerprint 結案時拿它比對目前的清單。
 # - 有同一 fp 的 bin/verify 結果時，一併交給 review-rd 當作編譯與測試的依據。
 
 . "$(dirname "$0")/_lib.sh"
@@ -69,6 +71,7 @@ fp="$(work_fp "$cwd" "$base")" || blocked "算不出工作區指紋：$cwd"
 done_fp="$(last_event_fp DONE "$proj-rd" "$proj" "$slug")"
 [ "$fp" = "$done_fp" ] ||
   blocked "工作區指紋 $fp 與 $proj-rd 最後一次 DONE 的 fp=${done_fp:-（無）} 不同：DONE 後又改過，先讓 agent 重新交件"
+cl="$(checklist_fp "$task")"
 
 verify_report="$TEAM_STATE/handoff/verify-$proj-$slug.md"
 if [ -f "$verify_report" ] && [ "$(last_event_fp DONE verify "$proj" "$slug")" = "$fp" ]; then
@@ -114,6 +117,7 @@ prompt="$(cat <<EOF
 - 開發 agent 的 handoff：$handoff
 - 專案 role（含專案硬規範）：$role
 - 報告格式：$TEAM_ROOT/templates/handoff-review.md
+- 驗收清單 hash：${cl}（bin/review 算的，照抄到報告表頭「驗收清單 hash」列，不用自己算）
 $verify_line
 $prev
 
@@ -124,7 +128,7 @@ EOF
 
 mkdir -p "$LOGS" "$TEAM_STATE/handoff"
 rm -f "$out"
-echo "審查中：$proj $slug 第 $round 輪（引擎 ${engine}，模型 ${model}，effort ${effort}，fp=${fp}），log：$log"
+echo "審查中：$proj $slug 第 $round 輪（引擎 ${engine}，模型 ${model}，effort ${effort}，fp=${fp}，cl=${cl}），log：$log"
 
 vpane="$(viewer_open "review-rd · r$round" "$log" "$cwd" "$engine" || true)"
 set +e
@@ -148,6 +152,23 @@ fi
 after="$(work_fp "$cwd" "$base" || echo error)"
 [ "$after" = "$fp" ] ||
   blocked "審查期間工作區有變動（fp $fp → ${after}），本輪報告作廢，見 $out_rel"
+cl_after="$(checklist_fp "$task")"
+[ "$cl_after" = "$cl" ] ||
+  blocked "審查期間任務書的驗收清單有變動（cl $cl → ${cl_after}），本輪報告作廢，見 $out_rel"
+
+# 表頭的「驗收清單 hash」列一律以腳本算的值為準；報告沒有這一列就在第一個標題下補一行
+if grep -Eq '^\|[[:space:]]*驗收清單 hash[[:space:]]*\|' "$out"; then
+  awk -v cl="$cl" '!done && /^\|[ \t]*驗收清單 hash[ \t]*\|/ { print "| 驗收清單 hash | `" cl "`（bin/review 填入） |"; done = 1; next } { print }' \
+    "$out" > "$out.tmp" && mv "$out.tmp" "$out"
+else   # 沒有標題就放最前面，不能放檔尾（最後一行要是 RESULT）
+  clnote="> 驗收清單 hash：\`$cl\`（bin/review 填入）"
+  if grep -q '^#' "$out"; then
+    awk -v note="$clnote" '{ print } !done && /^#/ { print ""; print note; done = 1 }' "$out" > "$out.tmp"
+  else
+    { printf '%s\n\n' "$clnote"; cat "$out"; } > "$out.tmp"
+  fi
+  mv "$out.tmp" "$out"
+fi
 
 result="$(review_result "$out")"
 
@@ -157,4 +178,4 @@ else
   { printf '\n\n---\n\n'; cat "$out"; } >> "$report"
 fi
 
-EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result fp=$fp"
+EVENT_SEEN_BY_LEAD=1 "$TEAM_ROOT/bin/event" DONE "$event_agent" "$proj" "$slug" "$report_rel" "$result fp=$fp cl=$cl"

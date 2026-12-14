@@ -144,6 +144,7 @@ ARG 請先閱讀 $ROOT/roles/review-rd.md，並全程遵守其中規範。然後
 - 開發 agent 的 handoff：$STATE/handoff/api-rd-codex.md
 - 專案 role（含專案硬規範）：$STATE/roles/api-rd.md
 - 報告格式：$ROOT/templates/handoff-review.md
+- 驗收清單 hash：none（bin/review 算的，照抄到報告表頭「驗收清單 hash」列，不用自己算）
 - 沒有對應本次工作區的 bin/verify 結果：handoff 裡的編譯與測試結果只是 agent 自述，請寫進「未能審查的部分」
 
 
