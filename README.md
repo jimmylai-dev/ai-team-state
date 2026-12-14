@@ -183,11 +183,11 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 使用工作線（`TEAM_WS=<ws>`）時，`<agent>` 欄填 `<角色>@<ws>`（如 `api-rd@login-timeout`、`verify@login-timeout`、`review-rd@login-timeout`、`logic-rd@login-timeout`）；未設 `TEAM_WS` 時填裸 `<角色>`。
 
 ```
-2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例
+2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例 tok=41230/388096/-/5120
 2026-01-01 14:02:11 START api-rd@login-timeout api login-timeout - 已讀任務書，開始
 2026-01-01 14:32:05 DONE api-rd@login-timeout api login-timeout handoff/api-rd-login-timeout.md 新增逾時設定，已編譯與測試通過 fp=3f2a9c01be47
 2026-01-01 14:40:12 DONE verify@login-timeout api login-timeout handoff/verify-api-login-timeout.md PASS exit=0 fp=3f2a9c01be47
-2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3
+2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3 tok=12/402811/35210/9874
 2026-01-01 15:48:02 BLOCKED web-rd web login-page handoff/web-rd-login-page.md 等 api 的 response 欄位定義
 ```
 
@@ -196,6 +196,12 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 `fp=<12 碼>` 是工作區指紋：`<proj>-rd`（含 `<proj>-rd@<ws>`）的 DONE 由 `bin/event` 自動加上，verify／review 記下自己跑的是哪個版本（`logic-rd` 不綁工作區指紋）。三者相同才代表驗證與審查的就是最後交件的程式碼（`bin/fingerprint` 比對）。
 
 `cl=<12 碼>` 是驗收清單 hash：`bin/review` 記下審查當時任務書「驗收清單」的 hash（`#`、驗收項目、誰驗、證據 4 欄，不含「結果」欄；沒有清單時為 `none`）。review 之後改了清單，`bin/fingerprint` 會印 `MISMATCH`，要重新 review。
+
+`tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>` 是這次唯讀執行用掉的 token：`bin/review`、`bin/logic` 跑完時從引擎的輸出取得，接在 DONE 事件最尾端，只做事後統計，不影響流程；取不到就不帶。固定四欄，引擎沒給的欄位寫 `-`；「輸入」不含快取，「輸出」含推理／思考，四欄都是整次執行各回合的累計。各引擎的來源：
+
+- `claude`：stream-json 的 `result.usage`（`input_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`、`output_tokens`）。
+- `agy`：stream-json 的 `result.usage`（`input_tokens`、`cache_read_tokens`、`output_tokens`；沒有快取寫入，`thinking_tokens` 已含在 `output_tokens`）。
+- `codex`：用 log 開頭的 `session id` 找 `~/.codex/sessions`（或 `$CODEX_HOME/sessions`）裡的 rollout 檔，取最後一筆 `token_count` 的累計，輸入扣掉 `cached_input_tokens`。找不到 rollout 時只有 log 結尾 `tokens used` 的總數（未快取輸入＋輸出，拆不開），寫成 `tok=total:<總數>`。
 
 ## 目錄
 
@@ -210,7 +216,7 @@ ai-team-state/                 # TEAM_ROOT（版控）
 ├── skills/                    # Claude Code lead 用 skill
 ├── .githooks/                 # pre-push 防外洩檢查（見「公開 repo 的防外洩檢查」）
 ├── .local/                    # 不進版控、agent 寫不到：bin/verify 登記的腳本 hash、選填 claude-rd.settings.json（額外 deny）、leak-patterns
-├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱、review 的 RESULT 解析）、bash tests/checklist-fp.sh（驗收清單 hash）
+├── tests/                     # 腳本測試，用假引擎：bash tests/ro-sandbox.sh（唯讀沙箱、review 的 RESULT 解析、用量 tok=）、bash tests/checklist-fp.sh（驗收清單 hash）
 └── templates/                 # PROJECTS.md、LESSONS.md、role-rd.md、task.md、logic-task.md、handoff-rd.md、handoff-review.md、verify.sh
 
 $TEAM_STATE/                   # 你的資料（不進本 repo 的版控）

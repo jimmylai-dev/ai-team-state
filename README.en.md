@@ -185,11 +185,11 @@ One event per line, append only, always written with `bin/event`:
 With a work lane (`TEAM_WS=<ws>`), the `<agent>` field is `<role>@<ws>` (e.g. `api-rd@login-timeout`, `verify@login-timeout`, `review-rd@login-timeout`, `logic-rd@login-timeout`); without `TEAM_WS` it is the bare `<role>`.
 
 ```
-2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例
+2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例 tok=41230/388096/-/5120
 2026-01-01 14:02:11 START api-rd@login-timeout api login-timeout - 已讀任務書，開始
 2026-01-01 14:32:05 DONE api-rd@login-timeout api login-timeout handoff/api-rd-login-timeout.md 新增逾時設定，已編譯與測試通過 fp=3f2a9c01be47
 2026-01-01 14:40:12 DONE verify@login-timeout api login-timeout handoff/verify-api-login-timeout.md PASS exit=0 fp=3f2a9c01be47
-2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3
+2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3 tok=12/402811/35210/9874
 2026-01-01 15:48:02 BLOCKED web-rd web login-page handoff/web-rd-login-page.md 等 api 的 response 欄位定義
 ```
 
@@ -198,6 +198,12 @@ Event types: `START` (task file read) / `DONE` (finished; verify and review summ
 `fp=<12 chars>` is the workspace fingerprint: `bin/event` adds it to DONE events from `<proj>-rd` (including `<proj>-rd@<ws>`), and verify/review record which version they ran against (`logic-rd` is not tied to a fingerprint). Only when all three match were verification and review done on the last handed-off code (compared by `bin/fingerprint`).
 
 `cl=<12 chars>` is the acceptance checklist hash: `bin/review` records the hash of the task's acceptance checklist at review time (the `#`, item, verified-by and evidence columns, excluding the Result column; `none` when there is no checklist). If the checklist changes after review, `bin/fingerprint` prints `MISMATCH` and the task needs another review.
+
+`tok=<input>/<cache read>/<cache write>/<output>` is the token usage of that read-only run: `bin/review` and `bin/logic` take it from the engine output and append it at the very end of the DONE event. It is for later analysis only and never affects the flow; when it cannot be read it is left out. There are always four fields, `-` for one the engine does not report; input excludes cache, output includes reasoning/thinking, and all four are totals over every turn of the run. Sources per engine:
+
+- `claude`: `result.usage` in stream-json (`input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, `output_tokens`).
+- `agy`: `result.usage` in stream-json (`input_tokens`, `cache_read_tokens`, `output_tokens`; no cache write, and `thinking_tokens` is already part of `output_tokens`).
+- `codex`: the rollout file in `~/.codex/sessions` (or `$CODEX_HOME/sessions`) found by the `session id` at the top of the log; the last `token_count` total is used, with `cached_input_tokens` subtracted from input. Without a rollout file only the `tokens used` total at the end of the log is available (uncached input plus output, which cannot be split), written as `tok=total:<total>`.
 
 ## Layout
 
@@ -212,7 +218,7 @@ ai-team-state/                 # TEAM_ROOT (version-controlled)
 ├── skills/                    # Claude Code skill for the lead
 ├── .githooks/                 # pre-push leak check (see "Leak checks for the public repo")
 ├── .local/                    # not version-controlled, agents cannot write: verify-script hashes registered by bin/verify, optional claude-rd.settings.json (extra deny), leak-patterns
-├── tests/                     # script tests with a fake engine: bash tests/ro-sandbox.sh (read-only sandbox, review RESULT parsing), bash tests/checklist-fp.sh (acceptance checklist hash)
+├── tests/                     # script tests with a fake engine: bash tests/ro-sandbox.sh (read-only sandbox, review RESULT parsing, usage tok=), bash tests/checklist-fp.sh (acceptance checklist hash)
 └── templates/                 # PROJECTS.md, LESSONS.md, role-rd.md, task.md, logic-task.md, handoff-rd.md, handoff-review.md, verify.sh
 
 $TEAM_STATE/                   # your data (not version-controlled in this repo)
