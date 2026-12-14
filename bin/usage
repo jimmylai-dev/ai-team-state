@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# bin/usage — 印出一個任務各角色、各輪用掉的 token，只做事後統計，不影響流程
+#
+#   bin/usage <proj> <slug>            # 印出 Markdown 表
+#   bin/usage <proj> <slug> --write    # 另外把表寫進任務書的「## 用量」一節（重跑整節覆寫）
+#
+# - 任務書找 tasks/<proj>-<slug>.md，沒有再找 tasks/done/。
+# - 開發 agent：在 codex／claude／agy 的 session 檔裡，找派工 prompt（bin/spawn-agent 寫的「讀完後接著讀任務書 <任務書>」）
+#   指到本任務的 session，依 <proj>-rd 每次 DONE 的時間分輪加總。不是用 bin/spawn-agent 派的，或 session 檔已清掉，就找不到。
+# - review-rd、logic-rd：加總 EVENTS.log 的 DONE 事件尾端的 tok=（bin/review、bin/logic 記的）。
+# - lead 的用量不算（報表註明「未計入 lead」）；verify 不用模型，不列。
+# - 不分工作線：同一個 <proj> <slug> 在各工作線的事件都算。
+# - 計算在 bin/_usage.py，細節見該檔開頭。
+
+. "$(dirname "$0")/_lib.sh"
+need_state
+
+[ $# -ge 2 ] && [ $# -le 3 ] || die "用法：bin/usage <proj> <slug> [--write]"
+proj="$1" slug="$2" write=""
+if [ $# -eq 3 ]; then
+  [ "$3" = --write ] || die "不認得的參數：$3（只接受 --write）"
+  write=--write
+fi
+command -v python3 >/dev/null 2>&1 || die "需要 python3"
+
+task="$TEAM_STATE/tasks/$proj-$slug.md"
+[ -f "$task" ] || task="$TEAM_STATE/tasks/done/$proj-$slug.md"
+[ -f "$task" ] || die "找不到任務書：$TEAM_STATE/tasks/$proj-$slug.md（tasks/done/ 也沒有）"
+
+exec python3 -I "$TEAM_ROOT/bin/_usage.py" "$EVENTS" "$task" "$proj" "$slug" "$TEAM_STATE" ${write:+"$write"}

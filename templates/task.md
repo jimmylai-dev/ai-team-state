@@ -130,3 +130,7 @@ handoff 檔：`{{TEAM_STATE}}/handoff/{{PROJ}}-rd-{{SLUG}}.md`（格式見 `{{TE
 ```bash
 '{{TEAM_ROOT}}/bin/event' BLOCKED {{EVENT_AGENT}} {{PROJ}} {{SLUG}} handoff/{{PROJ}}-rd-{{SLUG}}.md <卡在哪>
 ```
+
+## 用量
+
+結案時由 lead 跑 `bin/usage {{PROJ}} {{SLUG}} --write` 寫入（重跑整節覆寫）。agent 不用填，也不要改。
