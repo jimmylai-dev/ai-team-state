@@ -125,7 +125,7 @@ All scripts below accept a `TEAM_WS=<ws>` prefix to switch work lanes when runni
 | `bin/init-state` | Create/check TEAM_STATE (errors if it is inside a git repo and not ignored; warns if the path goes through a symlink, as `bin/spawn-agent` also does) |
 | `TEAM_WS=<ws> bin/spawn-lead <claude\|claude-<account>\|codex\|agy> <issue>` | Open window `lead-<ws>` in the user's own tmux (the session the current lead is in, or `LEAD_SESSION`) and start a new lead for this work lane (AGENT.md §0 "open a new lead window") |
 | `.githooks/pre-push` | Leak prevention: before push, scans added lines, commit messages and authors, and blocks anything matching `.local/leak-patterns`; see "Leak checks for the public repo" below to enable it |
-| `bin/lint` | Checks `bin/` scripts for syntax and for "variable immediately followed by a non-ASCII character", which bash 3.2 misparses (write `${var}`); run after changing `bin/` |
+| `bin/lint` | Checks `bin/` and `tests/` scripts for syntax and for "variable immediately followed by a non-ASCII character", which bash 3.2 misparses (write `${var}`); run after changing `bin/` or `tests/` |
 | `bin/new-role <proj> <dir>` | Create a project role and a verify-script template from the templates |
 | `bin/new-task <proj> <dir> <slug>` | Create a task file and record the assignment baseline (branch, base commit, existing changes); with `TEAM_WS` it fills in `<proj>-rd@<ws>` |
 | `bin/spawn-agent <proj> <dir> <engine> <model> <effort> <slug>` | Open/reopen a developer agent in the `agents` window (one pane per role; supports `codex`/`claude`/`claude-<account>`/`agy`), passing in `_rd-common.md`, the project role and the task file; includes the project lock (waits up to 90 seconds and reports status with exit codes 0/3/4/5/6) |

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# bin/lint — 檢查 bin/ 的 bash 腳本：語法（bash -n），以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」
+# bin/lint — 檢查 bin/ 與 tests/ 的 bash 腳本：語法（bash -n），以及 bash 3.2 會誤判的「變數後緊接非 ASCII 字元」
 #
 #   bin/lint
 #
-# 有問題就列出 檔案:行號 並 exit 1。改過 bin/ 底下的腳本後跑一次。
+# 有問題就列出 檔案:行號 並 exit 1。改過 bin/ 或 tests/ 底下的腳本後跑一次。
 
 set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 rc=0
 
-for f in "$dir"/*; do
+for f in "$dir"/* "$dir"/../tests/*; do
   [ -f "$f" ] || continue
   case "$f" in *.py) continue ;; esac
   head -n 1 "$f" | grep -q 'bash' || case "$f" in *.sh) ;; *) continue ;; esac
