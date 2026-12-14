@@ -255,7 +255,7 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 
 - 以唯讀方式執行（引擎見 §2.1，用 `REVIEW_ENGINE` 換引擎），不會有核准畫面，不必盯。每次審查都是新實例（獨立性較好）；第 2 輪起會先讀前幾輪報告，並 append 到同一份 review 檔。
 - 結束時腳本代寫 `DONE review-rd[@<ws>] <proj> <slug> <檔> PASS|FAIL …`；引擎失敗或沒有輸出則寫 `BLOCKED`，log 存在 `$LOGS/`（`.logs/` 或 `.logs/ws/<ws>/`）。
-- `bin/review`、`bin/logic` 的 DONE 事件尾端會帶這次執行的用量 `tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>`（格式與各引擎來源見 README「EVENTS.log 格式」），只做事後統計，取不到就不帶，不影響結案。
+- `bin/review`、`bin/logic` 的 DONE 事件尾端會帶這次執行的模型與用量 `model=<模型> tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>`（格式與各引擎來源見 README「EVENTS.log 格式」），只做事後統計，取不到就不帶，不影響結案。
 - `RESULT` 為 `UNKNOWN`（報告最後一行不是完整的 RESULT 行，或 PASS／FAIL 與 Blocker＋Major 數量矛盾）時，lead 自己讀報告判斷，不要直接當 PASS。
 - 有同一 fp 的 verify 結果時，`bin/review` 會把它交給 review-rd 當依據；沒有時 review-rd 會把編譯與測試列為「未能審查」。
 
@@ -270,7 +270,7 @@ bin/review <proj> <專案目錄名> <slug> <模型> <effort> [輪次]
 - 在任務書「結果」欄逐項填 `✅`／`❌`／`⏳ 待使用者確認`，後面接證據位置。
 - 有 `❌` → 不結案，依 §1 退回原 `*-rd`。
 - 只剩 `⏳` → 任務書狀態改「待使用者驗收」，留在 `tasks/`。回報（§4）逐項列出使用者要做的驗證步驟與預期結果；使用者確認後填 `✅` 再結案，使用者說沒做到就當 `❌` 處理。
-- 結案（或改「待使用者驗收」）前跑 `bin/usage <proj> <slug> --write`（有工作線時帶 `TEAM_WS=<ws>`），把開發 agent 各輪與 review、logic 的 token 用量寫進任務書「## 用量」，回報時附合計。只做統計：找不到 session 或缺數字都不影響結案，照表上的註記一併回報。
+- 結案（或改「待使用者驗收」）前跑 `bin/usage <proj> <slug> --write`（有工作線時帶 `TEAM_WS=<ws>`），把開發 agent 各輪與 review、logic 的 token 用量與 API 參考金額寫進任務書「## 用量」，回報時附合計；金額照官方 API 定價換算，只供比較，回報時不要寫成實際花費。只做統計：找不到 session 或缺數字都不影響結案，照表上的註記一併回報。
 
 **5. 使用者驗收文件**：任務有使用者驗收項、需求已有驗收文件，或使用者要求整理驗收時，先讀 [docs/user-acceptance.md](./docs/user-acceptance.md)。lead 維護單一驗收入口，區分現在可驗、等待後續與已結案紀錄；交驗、範圍改動與結案時，同步任務書、最新輪次筆記及入口。沒有待交驗項目時明寫 `0 項`，不能把靜態審查或單元測試通過當成使用者已完成操作驗收。
 

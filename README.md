@@ -136,7 +136,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋，以及任務書目前的驗收清單 hash 與 review 記下的 `cl=`（不含「結果」欄；依 `TEAM_WS` 分線）；結案前必跑 |
-| `bin/usage <proj> <slug> [--write]` | 印出任務各角色、各輪的 token 用量（Markdown 表）：開發 agent 從 codex／claude／agy 的 session 檔找派工 prompt 指到本任務書的 session，依每次 DONE 分輪；review-rd、logic-rd 加總事件的 `tok=`；未計入 lead。`--write` 寫進任務書「## 用量」（重跑整節覆寫）。只做統計，不擋流程 |
+| `bin/usage <proj> <slug> [--write]` | 印出任務各角色、各輪的 token 用量（Markdown 表）：開發 agent 從 codex／claude／agy 的 session 檔找派工 prompt 指到本任務書的 session，依每次 DONE 分輪；review-rd、logic-rd 加總事件的 `tok=`；未計入 lead。「API 參考」欄照 `bin/_usage.py` 的 `PRICES`（官方 API 標準定價）換算成美元，只供比較，不是實際帳單；沒有單價的模型寫 `-`。`--write` 寫進任務書「## 用量」（重跑整節覆寫）。只做統計，不擋流程 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bin/wsl <腳本> [參數…]` | Windows（Git Bash）的 lead 經 WSL 呼叫上面任一腳本，參數原樣傳遞；`TEAM_ENV` 可寫 Windows 路徑，`TEAM_WS` 等變數經 `WSLENV` 帶進去（AGENT.md §0「Windows（WSL）」） |
 | `bootstrap/install-agy-hook.sh` | 冪等註冊 `bootstrap/agy-gate.py` 為全域 agy PreToolUse hook（key `"ai-team-state-gate"`，只在 `TEAM_AGY_POLICY=rd` 時介入） |
@@ -184,11 +184,11 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 使用工作線（`TEAM_WS=<ws>`）時，`<agent>` 欄填 `<角色>@<ws>`（如 `api-rd@login-timeout`、`verify@login-timeout`、`review-rd@login-timeout`、`logic-rd@login-timeout`）；未設 `TEAM_WS` 時填裸 `<角色>`。
 
 ```
-2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例 tok=41230/388096/-/5120
+2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例 model=gpt-6.3-astra tok=41230/388096/-/5120
 2026-01-01 14:02:11 START api-rd@login-timeout api login-timeout - 已讀任務書，開始
 2026-01-01 14:32:05 DONE api-rd@login-timeout api login-timeout handoff/api-rd-login-timeout.md 新增逾時設定，已編譯與測試通過 fp=3f2a9c01be47
 2026-01-01 14:40:12 DONE verify@login-timeout api login-timeout handoff/verify-api-login-timeout.md PASS exit=0 fp=3f2a9c01be47
-2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3 tok=12/402811/35210/9874
+2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3 model=claude-opus-5-5 tok=12/402811/35210/9874
 2026-01-01 15:48:02 BLOCKED web-rd web login-page handoff/web-rd-login-page.md 等 api 的 response 欄位定義
 ```
 
@@ -198,7 +198,7 @@ EVENTS.log                      ← bin/event append，所有工作線共用，b
 
 `cl=<12 碼>` 是驗收清單 hash：`bin/review` 記下審查當時任務書「驗收清單」的 hash（`#`、驗收項目、誰驗、證據 4 欄，不含「結果」欄；沒有清單時為 `none`）。review 之後改了清單，`bin/fingerprint` 會印 `MISMATCH`，要重新 review。
 
-`tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>` 是這次唯讀執行用掉的 token：`bin/review`、`bin/logic` 跑完時從引擎的輸出取得，接在 DONE 事件最尾端，只做事後統計，不影響流程；取不到就不帶。固定四欄，引擎沒給的欄位寫 `-`；「輸入」不含快取，「輸出」含推理／思考，四欄都是整次執行各回合的累計。各引擎的來源：
+`tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>` 是這次唯讀執行用掉的 token：`bin/review`、`bin/logic` 跑完時從引擎的輸出取得，接在 DONE 事件最尾端，前面另記這次實際用的模型 `model=<模型>`（claude 取 result 的 `modelUsage` 裡的實際名稱，不是 `opus` 這類別名），只做事後統計，不影響流程；取不到用量就兩個都不帶。固定四欄，引擎沒給的欄位寫 `-`；「輸入」不含快取，「輸出」含推理／思考，四欄都是整次執行各回合的累計。各引擎的來源：
 
 - `claude`：stream-json 的 `result.usage`（`input_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`、`output_tokens`）。
 - `agy`：stream-json 的 `result.usage`（`input_tokens`、`cache_read_tokens`、`output_tokens`；沒有快取寫入，`thinking_tokens` 已含在 `output_tokens`）。

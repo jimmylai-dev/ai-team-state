@@ -138,7 +138,7 @@ All scripts below accept a `TEAM_WS=<ws>` prefix to switch work lanes when runni
 | `bin/review <proj> <dir> <slug> <model> <effort> [round]` | Read-only review (`REVIEW_ENGINE=codex`/`claude`/`claude-<account>`/`agy`, default `codex`), writes a report and the event (with `TEAM_WS`: `review-rd@<ws>`, logs in `.logs/ws/<ws>/`) |
 | `bin/logic <proj\|-> <slug> <model> <effort> [round] [dir...]` | Read-only logic check (`LOGIC_ENGINE=codex`/`claude`/`claude-<account>`/`agy`, default `codex`), writes a report and the event (with `TEAM_WS`: `logic-rd@<ws>`); no workspace fingerprint required |
 | `bin/fingerprint <proj> <slug>` | Compare the current workspace with the fingerprints of DONE/verify/review, and the task's current acceptance checklist hash with the `cl=` recorded by review (excluding the Result column; per `TEAM_WS` lane); must be run before closing |
-| `bin/usage <proj> <slug> [--write]` | Print the task's token usage per role and round (a Markdown table): for the dev agent it finds the codex/claude/agy sessions whose dispatch prompt points at this task file and splits them by each DONE; for review-rd and logic-rd it adds up the `tok=` in their events; the lead is not counted. `--write` writes the table into the task file's "## 用量" section (rerunning replaces it). Statistics only, never blocks the flow |
+| `bin/usage <proj> <slug> [--write]` | Print the task's token usage per role and round (a Markdown table): for the dev agent it finds the codex/claude/agy sessions whose dispatch prompt points at this task file and splits them by each DONE; for review-rd and logic-rd it adds up the `tok=` in their events; the lead is not counted. The "API 參考" column converts usage to US dollars with `PRICES` in `bin/_usage.py` (official standard API prices), for comparison only, not an actual bill; a model without a price shows `-`. `--write` writes the table into the task file's "## 用量" section (rerunning replaces it). Statistics only, never blocks the flow |
 | `bin/event <TYPE> …` | Write to EVENTS.log (shared by agents and scripts; DONE events from `<proj>-rd` and `<proj>-rd@<ws>` get `fp=` automatically) |
 | `bin/wsl <script> [args…]` | For a lead on Windows (Git Bash): call any script above through WSL with arguments passed unchanged; `TEAM_ENV` may be a Windows path, and `TEAM_WS` and similar variables are passed through `WSLENV` (AGENT.md §0 "Windows (WSL)") |
 | `bootstrap/install-agy-hook.sh` | Idempotently register `bootstrap/agy-gate.py` as a global agy PreToolUse hook (key `"ai-team-state-gate"`, active only when `TEAM_AGY_POLICY=rd`) |
@@ -186,11 +186,11 @@ One event per line, append only, always written with `bin/event`:
 With a work lane (`TEAM_WS=<ws>`), the `<agent>` field is `<role>@<ws>` (e.g. `api-rd@login-timeout`, `verify@login-timeout`, `review-rd@login-timeout`, `logic-rd@login-timeout`); without `TEAM_WS` it is the bare `<role>`.
 
 ```
-2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例 tok=41230/388096/-/5120
+2026-01-01 13:50:10 DONE logic-rd api login-timeout handoff/logic-login-timeout.md 問題 1 成立，找到 1 個邊界反例 model=gpt-6.3-astra tok=41230/388096/-/5120
 2026-01-01 14:02:11 START api-rd@login-timeout api login-timeout - 已讀任務書，開始
 2026-01-01 14:32:05 DONE api-rd@login-timeout api login-timeout handoff/api-rd-login-timeout.md 新增逾時設定，已編譯與測試通過 fp=3f2a9c01be47
 2026-01-01 14:40:12 DONE verify@login-timeout api login-timeout handoff/verify-api-login-timeout.md PASS exit=0 fp=3f2a9c01be47
-2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3 tok=12/402811/35210/9874
+2026-01-01 15:10:41 DONE review-rd@login-timeout api login-timeout handoff/review-api-login-timeout.md FAIL 1 Blocker 0 Major 2 Minor fp=3f2a9c01be47 cl=9d0e4b7a21c3 model=claude-opus-5-5 tok=12/402811/35210/9874
 2026-01-01 15:48:02 BLOCKED web-rd web login-page handoff/web-rd-login-page.md 等 api 的 response 欄位定義
 ```
 
@@ -200,7 +200,7 @@ Event types: `START` (task file read) / `DONE` (finished; verify and review summ
 
 `cl=<12 chars>` is the acceptance checklist hash: `bin/review` records the hash of the task's acceptance checklist at review time (the `#`, item, verified-by and evidence columns, excluding the Result column; `none` when there is no checklist). If the checklist changes after review, `bin/fingerprint` prints `MISMATCH` and the task needs another review.
 
-`tok=<input>/<cache read>/<cache write>/<output>` is the token usage of that read-only run: `bin/review` and `bin/logic` take it from the engine output and append it at the very end of the DONE event. It is for later analysis only and never affects the flow; when it cannot be read it is left out. There are always four fields, `-` for one the engine does not report; input excludes cache, output includes reasoning/thinking, and all four are totals over every turn of the run. Sources per engine:
+`tok=<input>/<cache read>/<cache write>/<output>` is the token usage of that read-only run: `bin/review` and `bin/logic` take it from the engine output and append it at the very end of the DONE event, preceded by `model=<model>`, the model actually used (for claude the real name from `modelUsage` in the result, not an alias such as `opus`). It is for later analysis only and never affects the flow; when the usage cannot be read, both are left out. There are always four fields, `-` for one the engine does not report; input excludes cache, output includes reasoning/thinking, and all four are totals over every turn of the run. Sources per engine:
 
 - `claude`: `result.usage` in stream-json (`input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, `output_tokens`).
 - `agy`: `result.usage` in stream-json (`input_tokens`, `cache_read_tokens`, `output_tokens`; no cache write, and `thinking_tokens` is already part of `output_tokens`).
