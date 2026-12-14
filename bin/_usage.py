@@ -53,17 +53,23 @@ def price_of(model):
     return PRICES.get(ALIASES.get(model or "", model or ""))
 
 
-def cost(rec, model, cw5m=0):
-    """一筆用量的 API 參考金額（美元）；模型沒有單價就回 None"""
+def cost_parts(rec, model, cw5m=0):
+    """一筆用量的 API 參考金額（美元），拆成 [輸入, 快取讀取, 快取寫入, 輸出]；模型沒有單價就回 None"""
     p = price_of(model)
     if p is None:
         return None
     inp, cr, cw, out = (x or 0 for x in rec)
-    usd = inp * p[0] + cr * p[1] + out * p[3]
+    w = 0
     if cw and p[2] is not None:
         five = min(cw5m or 0, cw)
-        usd += five * p[0] * CLAUDE_5M + (cw - five) * p[2]
-    return usd / 1e6
+        w = five * p[0] * CLAUDE_5M + (cw - five) * p[2]
+    return [inp * p[0] / 1e6, cr * p[1] / 1e6, w / 1e6, out * p[3] / 1e6]
+
+
+def cost(rec, model, cw5m=0):
+    """一筆用量的 API 參考金額（美元）；模型沒有單價就回 None"""
+    parts = cost_parts(rec, model, cw5m)
+    return None if parts is None else sum(parts)
 
 
 def die(msg):
@@ -395,18 +401,19 @@ def main():
     unpriced = set()
     found = 0
 
-    def bucket():   # 四欄 token＋金額＋有沒有沒單價的用量
-        return [None, None, None, None, None, False]
+    def bucket():   # 四欄 token＋金額＋有沒有沒單價的用量＋金額四欄組成
+        return [None, None, None, None, None, False, [0.0] * 4]
 
     def charge(acc, rec, model, cw5m=0):
         add(acc, rec)
-        c = cost(rec, model, cw5m)
-        if c is None:
+        parts = cost_parts(rec, model, cw5m)
+        if parts is None:
             if any(rec):
                 acc[5] = True
                 unpriced.add(model or "（不明）")
         else:
-            acc[4] = (acc[4] or 0) + c
+            acc[4] = (acc[4] or 0) + sum(parts)
+            acc[6] = [a + b for a, b in zip(acc[6], parts)]
 
     for s in sessions:
         w = task_window(s, canon, state, proj, slug)
@@ -451,6 +458,7 @@ def main():
         add(total, acc[:4])
         if acc[4] is not None and not acc[5]:
             total[4] = (total[4] or 0) + acc[4]
+            total[6] = [a + b for a, b in zip(total[6], acc[6])]
 
     def usd(acc):
         if acc[4] is None or acc[5]:
@@ -466,6 +474,12 @@ def main():
     out.append("")
     out.append("- 單位 token；輸入不含快取，輸出含推理／思考；引擎沒給的欄位是 -。verify 不用模型，lead 不計入。")
     out.append("- API 參考：照%s換算的美元，只供比較，不是實際帳單（用的是訂閱額度）；長上下文加價沒有算。" % PRICE_NOTE)
+    if total[4]:   # 合計金額的組成，看錢花在哪一欄
+        part = []
+        for name, v in zip(("輸入", "快取讀取", "快取寫入", "輸出"), total[6]):
+            pc = v / total[4] * 100
+            part.append("%s $%.2f（%s）" % (name, v, "<1%" if 0 < pc < 0.5 else "%d%%" % round(pc)))
+        out.append("- 合計金額的組成：" + "、".join(part) + "。")
     out.append("- 唯讀角色只算寫了 DONE 的執行；寫 BLOCKED 的那幾次沒有記用量。")
     if any(r[3][5] for r in rows) or unpriced:
         out.append("- 沒有單價的模型：%s；含這些用量的列金額寫 -，合計金額不含這些列。" % "、".join(sorted(unpriced)))

@@ -136,7 +136,7 @@ ln -s "$PWD/skills/ai-team" ~/.claude/skills/ai-team    # 你的 ~/.claude/skill
 | `bin/review <proj> <dir> <slug> <model> <effort> [輪]` | 唯讀審查（`REVIEW_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `review-rd@<ws>`、log 進 `.logs/ws/<ws>/`） |
 | `bin/logic <proj\|-> <slug> <model> <effort> [輪] [dir...]` | 唯讀邏輯查核（`LOGIC_ENGINE=codex`／`claude`／`claude-<帳號>`／`agy`，預設 `codex`），寫報告並代寫事件（有 `TEAM_WS` 寫 `logic-rd@<ws>`）；不要求工作區指紋 |
 | `bin/fingerprint <proj> <slug>` | 比對目前工作區與 DONE／verify／review 的指紋，以及任務書目前的驗收清單 hash 與 review 記下的 `cl=`（不含「結果」欄；依 `TEAM_WS` 分線）；結案前必跑 |
-| `bin/usage <proj> <slug> [--write]` | 印出任務各角色、各輪的 token 用量（Markdown 表）：開發 agent 從 codex／claude／agy 的 session 檔找派工 prompt 指到本任務書的 session，依每次 DONE 分輪；review-rd、logic-rd 加總事件的 `tok=`；未計入 lead。「API 參考」欄照 `bin/_usage.py` 的 `PRICES`（官方 API 標準定價）換算成美元，只供比較，不是實際帳單；沒有單價的模型寫 `-`。`--write` 寫進任務書「## 用量」（重跑整節覆寫）。只做統計，不擋流程 |
+| `bin/usage <proj> <slug> [--write]` | 印出任務各角色、各輪的 token 用量（Markdown 表）：開發 agent 從 codex／claude／agy 的 session 檔找派工 prompt 指到本任務書的 session，依每次 DONE 分輪；review-rd、logic-rd 加總事件的 `tok=`；未計入 lead。「API 參考」欄照 `bin/_usage.py` 的 `PRICES`（官方 API 標準定價）換算成美元，只供比較，不是實際帳單；沒有單價的模型寫 `-`；表下另列合計金額由輸入、快取讀取、快取寫入、輸出各佔多少。`--write` 寫進任務書「## 用量」（重跑整節覆寫）。只做統計，不擋流程 |
 | `bin/event <TYPE> …` | 寫 EVENTS.log（agent 與腳本共用；`<proj>-rd` 與 `<proj>-rd@<ws>` 的 DONE 皆自動計算 `fp=`） |
 | `bin/wsl <腳本> [參數…]` | Windows（Git Bash）的 lead 經 WSL 呼叫上面任一腳本，參數原樣傳遞；`TEAM_ENV` 可寫 Windows 路徑，`TEAM_WS` 等變數經 `WSLENV` 帶進去（AGENT.md §0「Windows（WSL）」） |
 | `bootstrap/install-agy-hook.sh` | 冪等註冊 `bootstrap/agy-gate.py` 為全域 agy PreToolUse hook（key `"ai-team-state-gate"`，只在 `TEAM_AGY_POLICY=rd` 時介入） |
