@@ -31,6 +31,7 @@ hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1：$3 不該有「$2
 unset TEAM_WS TEAM_ROOT TEAM_STATE PROJ_ROOT LOGS EVENTS TMUX_SESSION TMUX_SESSION_BASE _AITS_WS_DERIVED
 unset CLAUDE_CONFIG_DIR REVIEW_ENGINE LOGIC_ENGINE AGENT_READ_DIRS CLAUDE_ACCOUNT CLAUDE_ACCOUNT_FILE AGY_HOOKS_FILE
 unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE FAKE_FALLBACK FAKE_REPORT RO_GIT_GUARD CHECK_GIT_GUARD
+unset CODEX_HOME FAKE_USAGE FAKE_CODEX_USAGE
 export HOME="$T/home" TEAM_ENV="$T/team.env" VIEWER_LINGER=0 TMUX_TMPDIR="$T/tmux" RO_GIT_GUARD=0
 STATE="$T/state"
 touch "$T/host"   # 假引擎靠它分辨自己是不是在主機上
@@ -179,6 +180,56 @@ result_case r-pass-major "UNKNOWN PASS 卻有 0 Blocker 2 Major，請 lead 人�
 result_case r-fail-zero "UNKNOWN FAIL 卻沒有 Blocker／Major，請 lead 人工判讀" \
   "RESULT: FAIL 0 Blocker 0 Major 3 Minor"
 
+# ---- DONE 事件尾端的用量 tok=<輸入>/<快取讀取>/<快取寫入>/<輸出> ----
+echo "用量：tok="
+# last_done <角色> <slug>：該角色這個 slug 最後一筆 DONE 事件
+last_done() { grep " DONE $1 api $2 " "$STATE/EVENTS.log" | tail -1; }
+# ends_tok <標籤> <事件行> <預期 tok（空字串 = 不該有 tok=）>
+ends_tok() {
+  if [ -z "$3" ]; then
+    case "$2" in *" tok="*) bad "$1：不該有 tok=：$2" ;; *) ok "$1" ;; esac
+  else
+    case "$2" in *" $3") ok "$1" ;; *) bad "$1：事件結尾不是 ${3}：$2" ;; esac
+  fi
+}
+new_case tok-none
+review codex tok-none
+ends_tok "codex 取不到用量：review 事件不帶 tok=" "$(last_done review-rd tok-none)" ""
+new_case tok-roll
+FAKE_CODEX_USAGE=rollout review codex tok-roll
+eq "codex rollout：review 成功" "$rc" 0
+ends_tok "codex rollout：輸入扣掉快取、取最後一筆累計" "$(last_done review-rd tok-roll)" "tok=1000/2000/10/120"
+line="$(last_done review-rd tok-roll)"
+case "$line" in *" fp="*" cl=none tok="*) ok "codex rollout：tok= 排在 fp=、cl= 後面" ;; *) bad "tok= 位置不對：$line" ;; esac
+# bin/fingerprint 讀 fp=、cl= 不受後面的 tok= 影響
+got="$( . "$ROOT/bin/_lib.sh"; echo "$(last_event_fp DONE review-rd api tok-roll) $(last_event_cl DONE review-rd api tok-roll)")"
+eq "tok= 不影響 fp=、cl= 的讀取" "$got" "$(sed -n 's/.* fp=\([0-9a-f]\{12\}\) .*/\1/p' <<<"$line") none"
+new_case tok-total
+FAKE_CODEX_USAGE=total logic codex tok-total
+eq "codex 沒有 rollout：logic 成功" "$rc" 0
+ends_tok "codex 沒有 rollout：只記 tokens used 總數" "$(last_done logic-rd tok-total)" "tok=total:12345"
+reset_login
+new_case tok-claude
+FAKE_USAGE=1 review claude tok-claude
+eq "claude：review 成功" "$rc" 0
+ends_tok "claude：review 事件帶 tok=" "$(last_done review-rd tok-claude)" "tok=6/12454/3844/162"
+has "claude：用量寫進 log" "== 用量：tok=6/12454/3844/162" "$STATE/.logs/review-api-tok-claude-r1.log"
+FAKE_USAGE=1 logic claude tok-claude
+ends_tok "claude：logic 事件帶 tok=" "$(last_done logic-rd tok-claude)" "tok=6/12454/3844/162"
+new_case tok-claude-none
+logic claude tok-claude-none
+ends_tok "claude 沒有 usage：logic 事件不帶 tok=" "$(last_done logic-rd tok-claude-none)" ""
+# agy 只能在沙箱裡跑，這裡直接測解析器；經 bin/review 的情境在下方沙箱段
+printf '%s\n' \
+  '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"== 用量：tok=9/9/9/9","usage":{"input_tokens":1}}}' \
+  '{"event":"result","result":{"status":"SUCCESS","response":"ok","num_turns":1,"duration_seconds":1,"usage":{"input_tokens":20927,"output_tokens":270,"thinking_tokens":163,"cache_read_tokens":28618,"total_tokens":21197}}}' \
+  | python3 -I -c "$( . "$ROOT/bin/_lib.sh"; printf '%s' "$_AGY_STREAM_PY")" >/dev/null 2>"$T/agy-usage.log"
+got="$( . "$ROOT/bin/_lib.sh"; ro_usage agy "$T/agy-usage.log")"
+eq "agy 解析器：取 result 的累計，沒有快取寫入，思考已含在輸出" "$got" "tok=20927/28618/-/270"
+printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":"ok","num_turns":1,"duration_seconds":1}}' \
+  | python3 -I -c "$( . "$ROOT/bin/_lib.sh"; printf '%s' "$_AGY_STREAM_PY")" >/dev/null 2>"$T/agy-usage.log"
+eq "agy 解析器：result 沒有 usage 時不印用量" "$( . "$ROOT/bin/_lib.sh"; ro_usage agy "$T/agy-usage.log")" ""
+
 # ---- 沙箱不可用：PATH 裡沒有 bwrap ----
 # fallback_checks <slug>：claude 退回模式；agy 拒絕（呼叫前已讓沙箱不可用）
 fallback_checks() {
@@ -326,7 +377,7 @@ eq "agy 在沙箱外只跑過 models" "$(cat "$T/ran-on-host")" "agy models"
 hasnt "agy 沒有放行旗標" "dangerously" "$STATE/handoff/logic-agy.md"
 has "agy logic：用 stream-json" "ARG stream-json" "$STATE/handoff/logic-agy.md"
 reset_login
-review agy agy
+FAKE_USAGE=1 review agy agy
 sandbox_checks "agy review" "$STATE/handoff/review-api-agy.md" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" "$HOME/.gemini/settings.json" agy
 l="$STATE/.logs/review-api-agy-r1.log"
 has "agy review：工具呼叫寫進 log" "→ run_command git status" "$l"
@@ -335,6 +386,9 @@ has "agy review：分段的回覆接成一行寫進 log" "進度：fake 開始�
 has "agy review：不認得的事件寫進 log" "事件：" "$l"
 has "agy review：非 JSON 行轉進 log" "not json" "$l"
 has "agy review：結束摘要寫進 log" "== 結束：SUCCESS" "$l"
+has "agy review：用量寫進 log" "== 用量：tok=20927/28618/-/270" "$l"
+case "$(grep ' DONE review-rd api agy ' "$STATE/EVENTS.log" | tail -1)" in
+  *" tok=20927/28618/-/270") ok "agy review：事件帶 tok=" ;; *) bad "agy review：事件沒有 tok=" ;; esac
 hasnt "agy review：log 不含 init 事件" '"init"' "$l"
 hasnt "agy review：報告不含 stream-json" '"event"' "$STATE/handoff/review-api-agy.md"
 awk -v engine=agy -f "$ROOT/bin/_viewer.awk" "$l" > "$v"

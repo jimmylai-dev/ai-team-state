@@ -677,10 +677,15 @@ ro_engine_run() {
 
 # claude 的 stream-json（stdin）→ 進度摘要（stderr）＋最後的回覆（stdout）。
 # 沒有 result 事件或 result 是錯誤時結束碼 1；不是 JSON 的行原樣轉到 stderr。
+# result 的 usage 是整次執行各回合的累計（2026-12-14 實測），input_tokens 不含快取；有用量時在結束行後面
+# 多印一行「== 用量：tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>」，由 ro_usage 取出。
 _CLAUDE_STREAM_PY='
 import json, sys
 def say(s):
     sys.stderr.write(s + "\n"); sys.stderr.flush()
+def tok(*v):
+    v = [str(x) if isinstance(x, int) and not isinstance(x, bool) and x >= 0 else "-" for x in v]
+    return "" if all(x == "-" for x in v) else "/".join(v)
 def short(s, n):
     s = " ".join(str(s).split())
     return s if len(s) <= n else s[:n] + "…"
@@ -719,6 +724,10 @@ for line in sys.stdin:
         result = ev.get("result") or ""
         err = bool(ev.get("is_error")) or ev.get("subtype") != "success"
         say("== 結束：%s，%s 回合，%d 秒" % (ev.get("subtype"), ev.get("num_turns"), (ev.get("duration_ms") or 0) // 1000))
+        u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
+        t = tok(u.get("input_tokens"), u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"), u.get("output_tokens"))
+        if t:
+            say("== 用量：tok=" + t)
 if result is None:
     say("沒有收到 claude 的 result 事件"); sys.exit(1)
 sys.stdout.write(result if result.endswith("\n") else result + "\n")
@@ -729,10 +738,15 @@ sys.exit(1 if err else 0)
 # 事件：init、step_update（tool 的 ACTIVE／DONE、agent_response 的 text_delta）、result（status、response、error）。
 # agy 不輸出思考內容，進度只有工具呼叫與回覆文字。沒有 result 事件或 status 不是 SUCCESS 時結束碼 1；
 # 不是 JSON 的行原樣轉到 stderr，不認得的事件縮短後轉到 stderr（以免漏掉警告）。
+# result.usage 是整次執行各步驟的累計（2026-12-14 實測）：input_tokens 不含 cache_read_tokens，output_tokens 已含
+# thinking_tokens（total_tokens = input + output），沒有快取寫入。用量印法同 _CLAUDE_STREAM_PY。
 _AGY_STREAM_PY='
 import json, re, sys
 def say(s):
     sys.stderr.write(s + "\n"); sys.stderr.flush()
+def tok(*v):
+    v = [str(x) if isinstance(x, int) and not isinstance(x, bool) and x >= 0 else "-" for x in v]
+    return "" if all(x == "-" for x in v) else "/".join(v)
 def short(s, n):
     s = " ".join(str(s).split())
     return s if len(s) <= n else s[:n] + "…"
@@ -781,6 +795,10 @@ for line in sys.stdin:
         if r.get("error"):
             say("錯誤：" + short(r["error"], 300))
         say("== 結束：%s，%s 回合，%d 秒" % (r.get("status"), r.get("num_turns"), int(r.get("duration_seconds") or 0)))
+        u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+        t = tok(u.get("input_tokens"), u.get("cache_read_tokens"), None, u.get("output_tokens"))
+        if t:
+            say("== 用量：tok=" + t)
         continue
     say("事件：" + short(line, 300))
 if result is None:
@@ -788,6 +806,56 @@ if result is None:
 if result:
     sys.stdout.write(result if result.endswith("\n") else result + "\n")
 sys.exit(1 if err else 0)
+'
+
+# ro_usage <引擎> <log>：印出這次唯讀執行（bin/review、bin/logic）的用量，給 DONE 事件尾端用；取不到就什麼都不印。
+#   tok=<輸入>/<快取讀取>/<快取寫入>/<輸出>：固定四欄，引擎沒給的欄位寫 -；「輸入」不含快取，「輸出」含推理／思考。
+#   - claude、agy：取 stream 解析器在 log 印的最後一行「== 用量：tok=…」。
+#   - codex：用 log 開頭的 session id 找 rollout 檔（${CODEX_HOME:-~/.codex}/sessions），取最後一筆 token_count 的累計；
+#     它的 input_tokens 含 cached_input_tokens，這裡扣掉。找不到 rollout 時只剩 log 結尾「tokens used」的總數
+#     （未快取輸入＋輸出，拆不開），寫成 tok=total:<總數>。
+ro_usage() {
+  local engine="$1" log="$2" id f n
+  [ -f "$log" ] || return 0
+  if [ "$engine" != codex ]; then
+    sed -n 's|^== 用量：\(tok=[-0-9]*/[-0-9]*/[-0-9]*/[-0-9]*\)$|\1|p' "$log" | tail -1
+    return 0
+  fi
+  id="$(sed -n 's/^session id: \([0-9A-Za-z-]\{1,\}\)$/\1/p' "$log" | head -1)"
+  if [ -n "$id" ] && command -v python3 >/dev/null 2>&1; then
+    f="$(find "${CODEX_HOME:-$HOME/.codex}/sessions" -type f -name "rollout-*-$id.jsonl" 2>/dev/null | head -1)"
+    if [ -n "$f" ]; then
+      n="$(python3 -I -c "$_CODEX_ROLLOUT_PY" "$f" 2>/dev/null || true)"
+      if [ -n "$n" ]; then echo "tok=$n"; return 0; fi
+    fi
+  fi
+  n="$(awk 'p { gsub(/[, \r]/, ""); if ($0 ~ /^[0-9]+$/) v = $0; p = 0; next } /^tokens used[ \r]*$/ { p = 1 } END { if (v != "") print v }' "$log")"
+  if [ -n "$n" ]; then echo "tok=total:$n"; fi
+}
+
+# codex rollout 檔（argv[1]）→ <輸入>/<快取讀取>/<快取寫入>/<輸出>；沒有可用的 token_count 就不印
+_CODEX_ROLLOUT_PY='
+import json, sys
+u = None
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        continue
+    p = ev.get("payload") if isinstance(ev, dict) else None
+    if isinstance(p, dict) and p.get("type") == "token_count" and isinstance(p.get("info"), dict):
+        t = p["info"].get("total_token_usage")
+        if isinstance(t, dict):
+            u = t
+def num(k):
+    v = (u or {}).get(k)
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+inp, cached = num("input_tokens"), num("cached_input_tokens")
+if inp is not None and cached is not None:
+    inp = inp - cached if inp >= cached else None
+v = ["-" if x is None else str(x) for x in (inp, cached, num("cache_write_input_tokens"), num("output_tokens"))]
+if any(x != "-" for x in v):
+    print("/".join(v))
 '
 
 # render <範本> <目的地> [KEY=VALUE ...]：替換 {{KEY}}，目的地已存在就拒絕（不覆蓋）

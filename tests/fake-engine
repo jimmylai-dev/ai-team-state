@@ -5,7 +5,9 @@
 # 在主機上被執行時（退回模式）只印參數，不做 mount、umount 這類操作。codex 的參數寫到 $T/codex.args。
 # 設定由環境變數帶入：T（測試暫存目錄）、PORT（主機 loopback 上有人在聽的埠）、FAKE_FALLBACK（agy 印出換模型的警告）、
 # FAKE_AGY_STATUS（agy stream-json 的 result.status，預設 SUCCESS）、
-# PEEK／SEE（各一個檔案：應該讀不到／應該讀得到，選填）、FAKE_REPORT（codex 用這個檔案當報告，選填）。
+# PEEK／SEE（各一個檔案：應該讀不到／應該讀得到，選填）、FAKE_REPORT（codex 用這個檔案當報告，選填）、
+# FAKE_USAGE（非空時 claude／agy 的 result 事件帶 usage）、FAKE_CODEX_USAGE（codex 的 log 帶用量：
+# rollout = session id＋在 $HOME/.codex/sessions 建 rollout 檔＋tokens used；total = 只有 session id 與 tokens used）。
 
 name="${0##*/}"
 case "${1:-}" in
@@ -28,7 +30,7 @@ if [ "$name" = claude ] && [ -z "${FAKE_STREAM_INNER:-}" ]; then
     report="$(FAKE_STREAM_INNER=1 "$0" "$@")"
     rc=$?
     printf '%s\n' "$report" | python3 -I -c '
-import json, sys
+import json, os, sys
 print("not json")
 print(json.dumps({"type": "assistant", "message": {"content": [
     {"type": "thinking", "thinking": "先看 diff"},
@@ -36,8 +38,12 @@ print(json.dumps({"type": "assistant", "message": {"content": [
     {"type": "tool_use", "name": "Bash", "input": {"command": "git status", "description": "看狀態"}}]}}))
 print(json.dumps({"type": "user", "message": {"content": [
     {"type": "tool_result", "is_error": True, "content": "fake 工具錯誤"}]}}))
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
-                  "duration_ms": 1000, "result": sys.stdin.read()}))'
+ev = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+      "duration_ms": 1000, "result": sys.stdin.read()}
+if os.environ.get("FAKE_USAGE"):
+    ev["usage"] = {"input_tokens": 6, "cache_creation_input_tokens": 3844, "cache_read_input_tokens": 12454,
+                   "output_tokens": 162, "output_tokens_details": {"thinking_tokens": 0}}
+print(json.dumps(ev))'
     exit "$rc"
   done
 fi
@@ -62,14 +68,32 @@ step(step_index=1, state="DONE", step_type="tool", tool_name="run_command",
 step(step_index=2, state="ACTIVE", step_type="agent_response", text_delta="fake 開始")
 step(step_index=2, state="DONE", step_type="agent_response", text_delta="審查\n")
 print(json.dumps({"event": "fake_warning", "message": "fake 警告"}))
-print(json.dumps({"event": "result", "result": {"status": os.environ.get("FAKE_AGY_STATUS", "SUCCESS"),
-                  "response": sys.stdin.read(), "num_turns": 1, "duration_seconds": 1.5}}))'
+r = {"status": os.environ.get("FAKE_AGY_STATUS", "SUCCESS"), "response": sys.stdin.read(),
+     "num_turns": 1, "duration_seconds": 1.5}
+if os.environ.get("FAKE_USAGE"):
+    r["usage"] = {"input_tokens": 20927, "output_tokens": 270, "thinking_tokens": 163,
+                  "cache_read_tokens": 28618, "total_tokens": 21197}
+print(json.dumps({"event": "result", "result": r}))'
     exit "$rc"
   done
 fi
 
 if [ "$name" = codex ]; then
   args "$@" > "$T/codex.args"
+  if [ -n "${FAKE_CODEX_USAGE:-}" ]; then   # stdout 就是 bin/review、bin/logic 的 log
+    sid="fake-$$-$RANDOM"
+    printf 'session id: %s\n--------\n' "$sid"
+    if [ "$FAKE_CODEX_USAGE" = rollout ]; then
+      mkdir -p "$HOME/.codex/sessions/2026/12/14"
+      tc() { printf '{"type":"event_msg","payload":{"type":"token_count","info":%s}}\n' "$1"; }
+      { tc null
+        tc '{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":600,"cache_write_input_tokens":0,"output_tokens":50}}'
+        echo 'not json'
+        tc '{"total_token_usage":{"input_tokens":3000,"cached_input_tokens":2000,"cache_write_input_tokens":10,"output_tokens":120}}'
+      } > "$HOME/.codex/sessions/2026/12/14/rollout-2026-12-14T00-00-00-$sid.jsonl"
+    fi
+    printf 'codex\nfake 報告\ntokens used\n12,345\nfake 報告\n'
+  fi
   while [ $# -gt 0 ]; do
     if [ "$1" = -o ]; then
       if [ -n "${FAKE_REPORT:-}" ]; then cp "$FAKE_REPORT" "$2"
