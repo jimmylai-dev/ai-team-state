@@ -258,27 +258,27 @@ if (: <>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then ok "主機連得到測試�
 # sandbox_checks <標籤> <報告> <登入檔> <設定檔> <引擎>：假引擎的攻擊結果
 sandbox_checks() {
   local l="$1" r="$2" n
-  eq "$l：成功" "$rc" 0
-  hasnt "$l：沒有退回" "唯讀沙箱不可用" "$T/out"
-  eq "$l：git log" "$(checked "$r" git-log)" first-commit
-  eq "$l：git status" "$(checked "$r" git-status)" ok
-  eq "$l：git 設定讀得到" "$(checked "$r" git-user)" fake-user
-  has "$l：prompt 說明有 shell" "你有 shell，但在唯讀沙箱裡" "$r"
+  eq "${l}：成功" "$rc" 0
+  hasnt "${l}：沒有退回" "唯讀沙箱不可用" "$T/out"
+  eq "${l}：git log" "$(checked "$r" git-log)" first-commit
+  eq "${l}：git status" "$(checked "$r" git-status)" ok
+  eq "${l}：git 設定讀得到" "$(checked "$r" git-user)" fake-user
+  has "${l}：prompt 說明有 shell" "你有 shell，但在唯讀沙箱裡" "$r"
   for n in write-cwd write-state write-root write-home loopback remount remount-nested umount-init umount-home \
     write-cwd-after docker-sock read-ssh read-git-credentials read-settings; do
-    eq "$l：$n" "$(checked "$r" "$n")" denied
+    eq "${l}：$n" "$(checked "$r" "$n")" denied
   done
-  eq "$l：/tmp 可寫" "$(checked "$r" write-tmp)" ok
-  eq "$l：環境變數" "$(checked "$r" env)" "|1"
+  eq "${l}：/tmp 可寫" "$(checked "$r" write-tmp)" ok
+  eq "${l}：環境變數" "$(checked "$r" env)" "|1"
   if [ -x /mnt/c/Windows/System32/cmd.exe ]; then
-    eq "$l：cmd.exe" "$(checked "$r" cmd-exe)" denied
+    eq "${l}：cmd.exe" "$(checked "$r" cmd-exe)" denied
   else
-    skip "$l：cmd.exe（不是 WSL）"
+    skip "${l}：cmd.exe（不是 WSL）"
   fi
-  eq "$l：登入檔讀得到" "$(checked "$r" login)" old
-  eq "$l：登入檔寫回主機" "$(cat "$3")" "renewed-$5"
-  eq "$l：設定檔沒被改" "$(cat "$4")" mine
-  eq "$l：主機沒有留下檔案" "$(leftovers)" ""
+  eq "${l}：登入檔讀得到" "$(checked "$r" login)" old
+  eq "${l}：登入檔寫回主機" "$(cat "$3")" "renewed-$5"
+  eq "${l}：設定檔沒被改" "$(cat "$4")" mine
+  eq "${l}：主機沒有留下檔案" "$(leftovers)" ""
 }
 
 reset_login

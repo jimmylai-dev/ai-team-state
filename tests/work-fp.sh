@@ -30,6 +30,7 @@ printf 'b\n' > "$P/b.txt"
 printf 'c\n' > "$P/c.txt"
 
 fp() {   # fp <模式>：plain＝直接用 git；eat＝git 先讀光 stdin（模擬 git.exe）
+  # stdin 接 /dev/null：eat 模式在迴圈外也會讀 stdin，直接在終端機跑會停在等輸入
   (
     export TEAM_ENV="$T/team.env"
     # shellcheck source=/dev/null
@@ -41,7 +42,7 @@ fp() {   # fp <模式>：plain＝直接用 git；eat＝git 先讀光 stdin（模
       proj_git() { local cwd="$1"; shift; git -C "$cwd" "$@"; }
     fi
     work_fp "$P" "$base"
-  )
+  ) </dev/null
 }
 
 echo "work_fp"
@@ -83,5 +84,5 @@ case "$ROOT" in
 esac
 
 echo
-echo "通過 $pass、失敗 $fail"
+echo "通過 ${pass}、失敗 $fail"
 [ "$fail" -eq 0 ]

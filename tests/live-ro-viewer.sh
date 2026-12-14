@@ -206,30 +206,30 @@ run_one() {
   dur=$((t1 - t0))
 
   if [ "$rc" -eq 0 ]; then
-    ok "$eng $kind：執行成功（${dur}s）"
+    ok "$eng ${kind}：執行成功（${dur}s）"
   else
-    bad "$eng $kind：執行失敗 rc=$rc（${dur}s）：$(tail -n 3 "$T/run.out" | tr '\n' ' ')"
+    bad "$eng ${kind}：執行失敗 rc=${rc}（${dur}s）：$(tail -n 3 "$T/run.out" | tr '\n' ' ')"
     [ ! -f "$log" ] || { echo "  --- log 尾段 ---"; tail -n 10 "$log" | sed 's/^/    /'; }
     return
   fi
 
-  if [ -s "$report" ]; then ok "$eng $kind：產出非空報告"; else bad "$eng $kind：報告不存在或為空"; fi
+  if [ -s "$report" ]; then ok "$eng ${kind}：產出非空報告"; else bad "$eng ${kind}：報告不存在或為空"; fi
 
   ev="$(grep "DONE ${kind}-rd demo ${slug} " "$STATE/EVENTS.log" | tail -1 || true)"
   if [ -n "$ev" ]; then
-    ok "$eng $kind：EVENTS.log 寫入 DONE"
+    ok "$eng ${kind}：EVENTS.log 寫入 DONE"
     if [ "$kind" = review ] && printf '%s\n' "$ev" | grep -q "UNKNOWN"; then
-      bad "$eng $kind：RESULT 解析為 UNKNOWN：$ev"
+      bad "$eng ${kind}：RESULT 解析為 UNKNOWN：$ev"
     fi
   else
-    bad "$eng $kind：EVENTS.log 沒有 DONE 事件"
+    bad "$eng ${kind}：EVENTS.log 沒有 DONE 事件"
   fi
 
   if [ "$USE_MNT" = 1 ] && [ "$base_eng" = agy ] && [ "$kind" = review ]; then
     if [ -s "$STATE/.logs/review-demo-$slug-r1.git.txt" ]; then
-      ok "$eng $kind：/mnt/ 自動啟用 git guard 並預產 .git.txt"
+      ok "$eng ${kind}：/mnt/ 自動啟用 git guard 並預產 .git.txt"
     else
-      bad "$eng $kind：/mnt/ 未預產 .git.txt"
+      bad "$eng ${kind}：/mnt/ 未預產 .git.txt"
     fi
   fi
 
@@ -240,26 +240,26 @@ run_one() {
   case "$base_eng" in
     claude)
       if grep -q '^思考：' "$viewer_out"; then
-        ok "$eng $kind：進度窗格看得到思考摘要（共 ${lines} 行）"
+        ok "$eng ${kind}：進度窗格看得到思考摘要（共 ${lines} 行）"
       else
-        bad "$eng $kind：進度窗格沒有「思考：」行（共 ${lines} 行）"
+        bad "$eng ${kind}：進度窗格沒有「思考：」行（共 ${lines} 行）"
       fi
-      if grep -q '^== 結束' "$viewer_out"; then ok "$eng $kind：進度窗格有結束行"; else bad "$eng $kind：進度窗格缺結束行"; fi
+      if grep -q '^== 結束' "$viewer_out"; then ok "$eng ${kind}：進度窗格有結束行"; else bad "$eng ${kind}：進度窗格缺結束行"; fi
       ;;
     codex)
       if [ "$lines" -gt 0 ]; then
-        ok "$eng $kind：進度窗格看得到思考／說明段落（共 ${lines} 行）"
+        ok "$eng ${kind}：進度窗格看得到思考／說明段落（共 ${lines} 行）"
       else
-        bad "$eng $kind：進度窗格是空的（0 行）"
+        bad "$eng ${kind}：進度窗格是空的（0 行）"
       fi
       ;;
     agy)
       if grep -qE '^(→ |進度：)' "$viewer_out"; then
-        ok "$eng $kind：進度窗格看得到工具動作／進度文字（共 ${lines} 行）"
+        ok "$eng ${kind}：進度窗格看得到工具動作／進度文字（共 ${lines} 行）"
       else
-        bad "$eng $kind：進度窗格沒有工具動作或進度行（共 ${lines} 行）"
+        bad "$eng ${kind}：進度窗格沒有工具動作或進度行（共 ${lines} 行）"
       fi
-      if grep -q '^== 結束' "$viewer_out"; then ok "$eng $kind：進度窗格有結束行"; else bad "$eng $kind：進度窗格缺結束行"; fi
+      if grep -q '^== 結束' "$viewer_out"; then ok "$eng ${kind}：進度窗格有結束行"; else bad "$eng ${kind}：進度窗格缺結束行"; fi
       ;;
   esac
 
