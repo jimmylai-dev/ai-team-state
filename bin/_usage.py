@@ -14,6 +14,10 @@
 # 唯讀角色（review-rd、logic-rd）：加總 EVENTS.log 裡 DONE 事件的 tok=。verify 不用模型，不列。lead 不計入。
 #
 # 四欄一律是 輸入（不含快取）／快取讀取／快取寫入／輸出（含推理、思考）；引擎沒給的欄位是 -。
+#
+# 「API 參考金額」：照下方 PRICES 的官方 API 標準定價換算成美元，只當比較用的參考，不是實際帳單（用的是訂閱）。
+# 開發 agent 每一次回覆照自己的模型計價；review、logic 照事件的 model=。沒有單價的模型不計，表下註明。
+# 單次請求超過長上下文門檻（例如 OpenAI 的 272K）的加價沒有算。
 
 import glob
 import json
@@ -25,6 +29,41 @@ import time
 
 GRACE = 120  # DONE 之後還算同一輪的秒數
 SPAWN = "接著讀任務書 "
+
+# 每百萬 token 的美元單價：(輸入, 快取讀取, 快取寫入, 輸出)，快取寫入 None = 引擎不回報寫入。調價時改這裡與 PRICE_NOTE。
+PRICE_NOTE = "2026-12-15 查的官方 API 標準定價"
+PRICES = {
+    # Anthropic（claude-api skill 內附價格表，2026-11-03）。快取寫入照 1 小時快取（輸入的 2 倍）；
+    # session 檔有分 5 分鐘快取時，那部分照輸入的 1.25 倍（CLAUDE_5M）。
+    "claude-opus-5-5": (4.00, 0.20, 8.00, 20.00),
+    "claude-sonnet-5-5": (2.00, 0.10, 4.00, 10.00),
+    # OpenAI（developers.openai.com/api/docs/pricing，輸入 272K 以內）。快取寫入取 30 分鐘那一檔。
+    "gpt-6.3-astra": (8.00, 0.40, 10.00, 40.00),
+    "gpt-6.2-sol": (2.00, 0.10, 2.50, 10.00),
+    # Google（aistudio.google.com/docs/pricing）。輸出價已含 thinking。
+    "gemini-4-carbon": (4.00, 0.20, None, 20.00),
+    "gemini-4-neon": (3.00, 0.15, None, 15.00),
+    "gemini-4-hydrogen": (1.50, 0.075, None, 7.50),
+}
+CLAUDE_5M = 1.25
+ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5"}   # claude CLI 別名（舊事件沒有實際名稱時）
+
+
+def price_of(model):
+    return PRICES.get(ALIASES.get(model or "", model or ""))
+
+
+def cost(rec, model, cw5m=0):
+    """一筆用量的 API 參考金額（美元）；模型沒有單價就回 None"""
+    p = price_of(model)
+    if p is None:
+        return None
+    inp, cr, cw, out = (x or 0 for x in rec)
+    usd = inp * p[0] + cr * p[1] + out * p[3]
+    if cw and p[2] is not None:
+        five = min(cw5m or 0, cw)
+        usd += five * p[0] * CLAUDE_5M + (cw - five) * p[2]
+    return usd / 1e6
 
 
 def die(msg):
@@ -88,6 +127,8 @@ def read_events(path, proj, slug):
             ts = local_ts(p[0], p[1])
             m = re.search(r" tok=(\S+)$", line.rstrip("\n"))
             tok = m.group(1) if m else None
+            m = re.search(r" model=(\S+) tok=", line)
+            tok = (tok, m.group(1) if m else None)
             if role == proj + "-rd" and eproj == proj:
                 rd_all.append(ts)
                 if kind == "DONE":
@@ -197,7 +238,7 @@ def codex_sessions(home, task, days, notes):
                 if any(x < 0 for x in delta):   # 累計值倒退（不該發生）：當成重新起算
                     delta = cur
                 prev = cur
-                s["records"].append((ts, delta[:2] + ([delta[2]] if cw is not None else [None]) + delta[3:]))
+                s["records"].append((ts, delta[:2] + ([delta[2]] if cw is not None else [None]) + delta[3:], s["model"], 0))
         out.append(s)
     if skipped:
         notes.append("有 %d 個 codex rollout 是 .zst 壓縮檔，本機沒有 zstd 讀不了，用量可能少算" % skipped)
@@ -236,10 +277,13 @@ def claude_sessions(home, task, cwd, notes):
                         key = (path, m.get("id") or e.get("uuid"))
                         rec = [num(u.get("input_tokens")), num(u.get("cache_read_input_tokens")),
                                num(u.get("cache_creation_input_tokens")), num(u.get("output_tokens"))]
+                        cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+                        cw5m = num(cc.get("ephemeral_5m_input_tokens")) or 0
+                        model = str(m.get("model") or "")
                         if key in seen:   # 同一則回覆的多個內容區塊：留最後一筆（輸出數最完整）
-                            seen[key] = (seen[key][0], rec)
+                            seen[key] = (seen[key][0], rec, model, cw5m)
                         else:
-                            seen[key] = (ts, rec)
+                            seen[key] = (ts, rec, model, cw5m)
                         if i == 0 and m.get("model") and not str(m["model"]).startswith("<"):
                             s["model"] = str(m["model"])
             s["records"] = sorted(seen.values(), key=lambda r: r[0])
@@ -259,10 +303,11 @@ def agy_sessions(home, task):
             if e.get("type") == "USER_INPUT":
                 s["user"].append((ts, str(e.get("content") or "")))
             elif e.get("type") == "PLANNER_RESPONSE" and ts is not None:
+                model = re.sub(r"-(low|medium|high|xhigh|max)$", "", str(e.get("model") or ""))
                 s["records"].append((ts, [num(e.get("input_tokens")), num(e.get("cache_read_tokens")), None,
-                                          num(e.get("output_tokens"))]))
-                if e.get("model"):
-                    s["model"] = re.sub(r"-(low|medium|high|xhigh|max)$", "", str(e["model"]))
+                                          num(e.get("output_tokens"))], model, 0))
+                if model:
+                    s["model"] = model
         out.append(s)
     return out
 
@@ -346,8 +391,23 @@ def main():
 
     sessions = codex_sessions(home, canon, days, notes) + claude_sessions(home, canon, cwd, notes) + agy_sessions(home, canon)
     bounds = [t + GRACE for t in rd_done]
-    rows, total, any_total = [], [None] * 4, 0
+    rows, any_total = [], 0
+    unpriced = set()
     found = 0
+
+    def bucket():   # 四欄 token＋金額＋有沒有沒單價的用量
+        return [None, None, None, None, None, False]
+
+    def charge(acc, rec, model, cw5m=0):
+        add(acc, rec)
+        c = cost(rec, model, cw5m)
+        if c is None:
+            if any(rec):
+                acc[5] = True
+                unpriced.add(model or "（不明）")
+        else:
+            acc[4] = (acc[4] or 0) + c
+
     for s in sessions:
         w = task_window(s, canon, state, proj, slug)
         if not w:
@@ -357,42 +417,58 @@ def main():
         if other:
             notes.append("%s session %s 之後被送進另一份任務書（%s-%s），從那則訊息起不算本任務" % (s["engine"], s["id"][:8], proj, other))
         nb = max(len(bounds), 1)
-        per = [[None] * 4 for _ in range(nb)]
-        for ts, rec in s["records"]:
+        per = [bucket() for _ in range(nb)]
+        for ts, rec, model, cw5m in s["records"]:
             if (start is not None and ts < start - 5) or (end is not None and ts >= end):
                 continue
             k = next((i for i, b in enumerate(bounds) if ts <= b), nb - 1)
-            add(per[k], rec)
+            charge(per[k], rec, model or s["model"], cw5m)
         label = "%s／%s" % (s["engine"], s["model"] or "?")
         for k, acc in enumerate(per):
-            if all(v is None for v in acc):
+            if all(v is None for v in acc[:4]):
                 continue
             rows.append(("%s-rd" % proj, "r%d" % (k + 1), label, acc, "%s session %s" % (s["engine"], s["id"][:8])))
-            add(total, acc)
     if not found:
         notes.append("找不到 %s-rd 的 session（派工 prompt 指到 %s 的）：session 檔可能已清掉，或不是用 bin/spawn-agent 派的" % (proj, canon))
 
     for role, toks in (("review-rd", review), ("logic-rd", logic)):
-        for k, tok in enumerate(toks):
+        for k, (tok, model) in enumerate(toks):
             v = parse_tok(tok)
+            acc = bucket()
+            label = model or "—"
             if v is None:
-                rows.append((role, "r%d" % (k + 1), "—", [None] * 4, "事件沒有 tok=（上線前的事件或取不到用量）"))
+                rows.append((role, "r%d" % (k + 1), label, acc, "事件沒有 tok=（上線前的事件或取不到用量）"))
             elif isinstance(v, tuple):
-                rows.append((role, "r%d" % (k + 1), "codex", [None] * 4, "事件 tok=total:%s（只有總數）" % fmt(v[1])))
+                rows.append((role, "r%d" % (k + 1), label, acc, "事件 tok=total:%s（只有總數）" % fmt(v[1])))
                 any_total += v[1]
             else:
-                rows.append((role, "r%d" % (k + 1), "—", v, "事件 tok="))
-                add(total, v)
+                charge(acc, v, model)
+                rows.append((role, "r%d" % (k + 1), label, acc, "事件 tok="))
+
+    total = bucket()
+    for r in rows:
+        acc = r[3]
+        add(total, acc[:4])
+        if acc[4] is not None and not acc[5]:
+            total[4] = (total[4] or 0) + acc[4]
+
+    def usd(acc):
+        if acc[4] is None or acc[5]:
+            return "-"
+        return "<$0.01" if 0 < acc[4] < 0.005 else "$%.2f" % acc[4]
 
     out = []
-    out.append("| 角色 | 輪次 | 引擎／模型 | 輸入 | 快取讀取 | 快取寫入 | 輸出 | 來源 |")
-    out.append("|---|---|---|---:|---:|---:|---:|---|")
+    out.append("| 角色 | 輪次 | 引擎／模型 | 輸入 | 快取讀取 | 快取寫入 | 輸出 | API 參考 | 來源 |")
+    out.append("|---|---|---|---:|---:|---:|---:|---:|---|")
     for role, rnd, eng, acc, src in rows:
-        out.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % ((role, rnd, eng) + tuple(fmt(v) for v in acc) + (src,)))
-    out.append("| **合計** | | | %s | %s | %s | %s | 未計入 lead |" % tuple(fmt(v) for v in total))
+        out.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % ((role, rnd, eng) + tuple(fmt(v) for v in acc[:4]) + (usd(acc), src)))
+    out.append("| **合計** | | | %s | %s | %s | %s | %s | 未計入 lead |" % (tuple(fmt(v) for v in total[:4]) + (usd(total),)))
     out.append("")
     out.append("- 單位 token；輸入不含快取，輸出含推理／思考；引擎沒給的欄位是 -。verify 不用模型，lead 不計入。")
+    out.append("- API 參考：照%s換算的美元，只供比較，不是實際帳單（用的是訂閱額度）；長上下文加價沒有算。" % PRICE_NOTE)
     out.append("- 唯讀角色只算寫了 DONE 的執行；寫 BLOCKED 的那幾次沒有記用量。")
+    if any(r[3][5] for r in rows) or unpriced:
+        out.append("- 沒有單價的模型：%s；含這些用量的列金額寫 -，合計金額不含這些列。" % "、".join(sorted(unpriced)))
     if any_total:
         out.append("- 另有 codex 唯讀執行只記到總數 %s（未快取輸入＋輸出），沒有算進合計。" % fmt(any_total))
     for n in notes:
